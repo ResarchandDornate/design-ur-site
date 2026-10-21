@@ -1,0 +1,37 @@
+/*
+ * Self-hosted Chivo + Chivo Mono (§6.2), latin subset, woff2 only (§15 —
+ * every modern target browser supports woff2; skipping .woff fallbacks keeps
+ * the font payload ≈ 48 KB). Files live in src/assets/fonts/; the PDF uses
+ * its own subset TTF payload (chivo-pdf.ts).
+ */
+@font-face {
+  font-family: 'Chivo';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/chivo-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Chivo';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/chivo-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Chivo Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/chivo-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Chivo Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/chivo-mono-latin-700-normal.woff2') format('woff2');
+}

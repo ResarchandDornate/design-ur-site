@@ -1,0 +1,36 @@
+{
+  "name": "unityess-site-designer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "UnityESS Site Designer sandbox: site, photo overlay and capacity (S0)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@turf/buffer": "7.1.0",
+    "@turf/helpers": "7.1.0",
+    "@types/three": "^0.162.0",
+    "@vercel/blob": "^2.8.2",
+    "jspdf": "^2.5.1",
+    "maplibre-gl": "4.7.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "three": "^0.162.0",
+    "zustand": "4.5.2"
+  },
+  "devDependencies": {
+    "@types/geojson": "7946.0.14",
+    "@types/node": "20.12.12",
+    "@types/react": "18.3.2",
+    "@types/react-dom": "18.3.0",
+    "@vercel/node": "^26.0.0",
+    "@vitejs/plugin-react": "4.2.1",
+    "typescript": "5.4.5",
+    "vite": "5.2.11",
+    "vitest": "1.6.0"
+  }
+}
