@@ -111,7 +111,7 @@ describe('block library', () => {
     expect(it.some((i) => i.kind === 'transformer')).toBe(false);
     expect(bat.front).toEqual([0, -1]);
   });
-  it('2:1 pattern 2 is the Suryalata line BESS–PCS–BESS (17.1 m)', () => {
+  it('2:1 pattern 2 is the line BESS–PCS–BESS (17.1 m)', () => {
     expect(buildCell('u21-p2', r).w).toBeCloseTo(6.058 * 2 + 2 * 2 + 1, 3);
   });
   it('user spacing widens the gap between units', () => {

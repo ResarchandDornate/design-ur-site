@@ -41,7 +41,7 @@ export default function CableSettingsPanel() {
   const set = (p: Partial<typeof c>) => s.set({ cable: { ...c, ...p } });
   const P = product('pcs_hv_2500');
   const acA = ((P.power_kw ?? 2500) * 1000) / (Math.sqrt(3) * (P.ac_v ?? 690));
-  const dcV = 1230; // Ultima nominal DC voltage, Suryalata/Ultima.pdf p.3
+  const dcV = 1230; // Ultima nominal DC voltage, UnityESS Ultima datasheet p.3
   const dcA = ((P.power_kw ?? 2500) * 1000) / dcV;
   const runs = (v: number) => Math.max(1, Math.round(v));
   return (

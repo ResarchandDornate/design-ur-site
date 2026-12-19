@@ -108,15 +108,24 @@ function container(i: Item): THREE.Group {
 
 function cabinet(i: Item): THREE.Group {
   const g = new THREE.Group();
+  const front = frontFace(i) ?? 'ny';
   if (i.product === 'aqua_4_261') {
-    // Aqua 4 (Aditya, 19.12.26): two pedestals at the cabinet's width, front to back, open between
-    // them for bottom cable entry
-    const pw = 0.25;
-    for (const s of [-1, 1]) g.add(box(pw, i.w, i.base, 0, CONCRETE(), s * (i.l / 2 - pw / 2), 0));
-  } else plinth(i, g, 0.1);
+    // Aqua 4 (manual §3.1.2): two RCC strip beams, 250 mm wide, 1270 mm c/c across the
+    // depth, running the cabinet's width; open between them for bottom cable entry
+    const pw = 0.25, c = 0.635;
+    const alongX = front === 'ny' || front === 'py';
+    for (const s of [-1, 1])
+      g.add(alongX ? box(i.l, pw, i.base, 0, CONCRETE(), 0, s * c) : box(pw, i.w, i.base, 0, CONCRETE(), s * c, 0));
+    g.add(box(i.l, i.w, 0.1, i.base, std('#2b2f33', 0.8))); // dark base frame
+    const side = texMat('k4side', 300, 600);
+    const faces: Faces = { px: side, nx: side, py: side, ny: side, top: texMat('k4roof', 300, 360) };
+    faces[front] = texMat('k4front', 270, 600);
+    g.add(box(i.l, i.w, i.h - 0.1, i.base + 0.1, faces));
+    return g;
+  }
+  plinth(i, g, 0.1);
   g.add(box(i.l + 0.04, i.w + 0.04, 0.12, i.base, std('#2b2f33', 0.8))); // dark base frame, as in the renders
   const side = texMat('kside', 256, 512);
-  const front = frontFace(i) ?? 'ny';
   const faces: Faces = { px: side, nx: side, py: side, ny: side, top: std('#e3e7ea', 0.6) };
   faces[front] = texMat('kfront', 256, 600);
   g.add(box(i.l, i.w, i.h - 0.12, i.base + 0.12, faces));

@@ -175,7 +175,7 @@ export default function MapView() {
       style: STYLE,
       center: view.center,
       zoom: view.zoom,
-      maxZoom: 20, // closer than this, the camera near plane clips the 3D roofs
+      maxZoom: 22.5, // close enough to read a cabinet front
       attributionControl: { compact: true },
       boxZoom: false, // shift-drag is box select here
       preserveDrawingBuffer: true, // the report reads the canvas back (hero image, site plan)

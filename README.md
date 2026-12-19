@@ -45,7 +45,7 @@ S1 products: Ultima 350 (5.16 MWh), Aqua 4 (261 kWh) and Aqua 8 (418 kWh). Aura 
 | 1:1 single row | 1 PCSHV 2500 per container, 0.5C / 2 h | containers side by side, PCS in front of each fan end |
 | 1:1 back-to-back | same | two rows rear to rear, PCS on the outside of each |
 | 2:1 pattern 1 | 2 containers per PCS, 0.25C / 4 h | two containers side by side, one PCS facing both fan ends |
-| 2:1 pattern 2 | same | container – PCS – container line (Suryalata) |
+| 2:1 pattern 2 | same | container – PCS – container line |
 | Aqua rows | cabinets per LT panel / AC combiner | two rows facing a shared aisle; Aqua 8 (800 V) feeds the shared step-up transformer(s) |
 
 Step-up transformers are shared by the whole block (not one per container); see `transformers.ts`.

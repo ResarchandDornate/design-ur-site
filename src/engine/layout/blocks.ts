@@ -9,7 +9,7 @@
  *  - 2:1 (0.25C, 4 h), pattern 1: two containers side by side, one PCS in front of
  *    both fan ends.
  *  - 2:1 pattern 2: container – PCS – container in a line, fan ends facing the PCS
- *    (Suryalata Option 2).
+ *    (UnityESS reference line).
  *  - Aqua: two rows of cabinets facing a shared aisle, LT panel / AC combiner at the
  *    aisle end (aqua_ci_6x261_lt).
  * A cell's front (PCS side) is its y = 0 edge. Step-up transformers are shared and
@@ -91,7 +91,7 @@ export function buildCell(pattern: PatternId, r: RuleValues, cabinetKey = 'aqua_
   }
 
   if (pattern === 'u21-p2') {
-    // Suryalata Option 2 line along x: BESS (fans E) | PCS | BESS (fans W)
+    // Reference line along x: BESS (fans E) | PCS | BESS (fans W)
     const P = product('pcs_hv_2500');
     const g = r.battery_to_pcs_m;
     const d = U.w;

@@ -21,7 +21,7 @@
    "pcs": "external central PCS (e.g. PCSHV 2500, two DC inputs)",
    "fire": "detection, aerosol, flooding port, deflagration venting",
    "standards": "IEC 62619, IEC 61000, UL 9540(A), UN 38.3",
-   "source": "Suryalata/Ultima.pdf (25.09.26) p.3",
+   "source": "UnityESS Ultima datasheet (25.09.26) p.3",
    "verify": false
   },
   "ultima_628": {

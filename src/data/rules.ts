@@ -39,7 +39,7 @@ export const RULE_DEFS: RuleDef[] = [
   { key: 'battery_gap_cabinet_m', label: 'Cabinet ↔ cabinet gap (in a row)', unit: 'm', confirmed: true,
     source: 'Aqua 4 user manual §3.1.3 (≥ 1200 mm maintenance side), as drawn in the skill example aqua_ci_6x261_lt' },
   { key: 'battery_to_pcs_m', label: 'Container fan end ↔ PCS', unit: 'm', confirmed: true,
-    source: 'Skill example suryalata_option2_piers.json (2.0 m each side of the PCSHV 2500)' },
+    source: 'UnityESS reference layout (2.0 m each side of the 2.5 MW PCS)' },
   { key: 'exposure_m', label: 'Battery ↔ buildings / substation / parking', unit: 'm', confirmed: true,
     source: 'NFPA 855:2023 §9.5.2.6.1 near exposures (skill nfpa_exposure_m)' },
   { key: 'cabinet_front_clear_m', label: 'Cabinet front clearance / aisle', unit: 'm', confirmed: true,

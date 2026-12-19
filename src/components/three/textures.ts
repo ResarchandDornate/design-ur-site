@@ -30,13 +30,19 @@ export function loadLogo(onReady: () => void) {
 /** True once the logo image has loaded (textures then carry it). */
 export const logoIsReady = () => !!logoImg?.complete && !!logoImg.naturalWidth;
 
+// The logo PNG carries wide transparent margins; draw only the artwork so `w` is the
+// printed width of the wordmark itself (content box of UnityESS-Logo-Latest.png).
+const CROP = { x: 169 / 2500, y: 325 / 1000, w: 2152 / 2500, h: 294 / 1000 };
+
 function logo(g: CanvasRenderingContext2D, x: number, y: number, w: number, rotate = 0) {
   if (!logoImg?.complete || !logoImg.naturalWidth) return;
-  const h = (w * logoImg.naturalHeight) / logoImg.naturalWidth;
+  const { naturalWidth: N, naturalHeight: M } = logoImg;
+  const sw = CROP.w * N, sh = CROP.h * M;
+  const h = (w * sh) / sw;
   g.save();
   g.translate(x, y);
   g.rotate(rotate);
-  g.drawImage(logoImg, -w / 2, -h / 2, w, h);
+  g.drawImage(logoImg, CROP.x * N, CROP.y * M, sw, sh, -w / 2, -h / 2, w, h);
   g.restore();
 }
 
@@ -94,7 +100,7 @@ const DRAW: Record<string, Draw> = {
     frame(g, W, H, W * 0.012, '#e3e7ea');
     hazard(g, W * 0.06, H * 0.055, W * 0.06, H * 0.03);
     hazard(g, W * 0.88, H * 0.055, W * 0.06, H * 0.03);
-    logo(g, W * 0.42, H * 0.52, W * 0.42);
+    logo(g, W * 0.5, H * 0.5, W * 0.56);
   },
   // container end with the cooling-fan grid (the connection / front end)
   cfan(c) {
@@ -147,6 +153,9 @@ const DRAW: Record<string, Draw> = {
       g.lineTo(W * x, H * 0.94);
     }
     g.stroke();
+    g.fillStyle = '#f1f3f5';
+    g.fillRect(W * 0.1, H * 0.12, W * 0.8, H * 0.16);
+    logo(g, W / 2, H * 0.2, W * 0.74);
   },
   // container roof; the logo runs along the long side
   croof(c) {
@@ -157,7 +166,7 @@ const DRAW: Record<string, Draw> = {
     g.fillRect(0, 0, W, H);
     corrugate(g, W, H, (along ? H : W) / 30, !along);
     frame(g, W, H, Math.min(W, H) * 0.03, '#d3d8dc');
-    logo(g, W / 2, H / 2, (along ? H : W) * 0.5, along ? -Math.PI / 2 : 0);
+    logo(g, W / 2, H / 2, (along ? H : W) * 0.62, along ? -Math.PI / 2 : 0);
   },
   // cabinet door face: light grey, blue band, logo
   kfront(c) {
@@ -178,7 +187,67 @@ const DRAW: Record<string, Draw> = {
     g.beginPath();
     g.arc(W * 0.2, H * 0.08, W * 0.025, 0, Math.PI * 2);
     g.fill();
-    logo(g, W * 0.68, H * 0.62, H * 0.45, -Math.PI / 2);
+    logo(g, W * 0.68, H * 0.55, H * 0.5, -Math.PI / 2);
+  },
+  // Aqua 4 (261 kWh) front, after the product render: one door over a louvred intake,
+  // e-stop window, warning sign, LEDs and the wordmark running up the right of the face
+  k4front(c) {
+    const g = c.getContext('2d')!;
+    const { width: W, height: H } = c;
+    g.fillStyle = '#f3f4f5';
+    g.fillRect(0, 0, W, H);
+    frame(g, W, H, W * 0.025, '#d9dde0');
+    g.strokeStyle = '#c9ced2';
+    g.lineWidth = 2;
+    g.strokeRect(W * 0.04, H * 0.03, W * 0.92, H * 0.94); // the single door
+    g.beginPath();
+    g.moveTo(W * 0.04, H * 0.62);
+    g.lineTo(W * 0.96, H * 0.62);
+    g.stroke();
+    g.fillStyle = '#b4bbc1';
+    for (let y = H * 0.66; y < H * 0.93; y += H * 0.018) g.fillRect(W * 0.1, y, W * 0.66, H * 0.008);
+    g.fillStyle = '#9aa2a8';
+    g.fillRect(W * 0.06, H * 0.33, W * 0.035, H * 0.07); // handle
+    g.fillStyle = '#d5d9dc';
+    g.fillRect(W * 0.32, H * 0.1, W * 0.14, H * 0.065); // e-stop window
+    g.fillStyle = '#d23b2e';
+    g.fillRect(W * 0.36, H * 0.115, W * 0.06, H * 0.035);
+    g.fillStyle = '#f2c230';
+    g.beginPath();
+    g.moveTo(W * 0.39, H * 0.24);
+    g.lineTo(W * 0.44, H * 0.275);
+    g.lineTo(W * 0.34, H * 0.275);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#d23b2e';
+    g.beginPath();
+    g.arc(W * 0.39, H * 0.36, W * 0.03, 0, Math.PI * 2);
+    g.fill();
+    for (const [x, col] of [[0.56, '#e04a3a'], [0.66, '#3ab45a']] as const) {
+      g.fillStyle = col;
+      g.beginPath();
+      g.arc(W * x, H * 0.045, W * 0.022, 0, Math.PI * 2);
+      g.fill();
+    }
+    logo(g, W * 0.76, H * 0.32, H * 0.46, -Math.PI / 2);
+  },
+  // Aqua 4 sides: plain panels, wordmark up the middle so the unit reads from any angle
+  k4side(c) {
+    const g = c.getContext('2d')!;
+    const { width: W, height: H } = c;
+    g.fillStyle = '#eef0f2';
+    g.fillRect(0, 0, W, H);
+    frame(g, W, H, W * 0.025, '#d6dade');
+    logo(g, W * 0.5, H * 0.42, H * 0.5, -Math.PI / 2);
+  },
+  // Aqua 4 roof: wordmark for the aerial view
+  k4roof(c) {
+    const g = c.getContext('2d')!;
+    const { width: W, height: H } = c;
+    g.fillStyle = '#e8ebee';
+    g.fillRect(0, 0, W, H);
+    frame(g, W, H, W * 0.04, '#d3d8dc');
+    logo(g, W / 2, H / 2, W * 0.8);
   },
   kside(c) {
     const g = c.getContext('2d')!;
@@ -199,12 +268,13 @@ const DRAW: Record<string, Draw> = {
     g.fillStyle = '#1f4f86';
     g.fillRect(W * 0.05, H * 0.52, W * 0.9, H * 0.035);
     g.fillStyle = '#1f4f86';
-    g.font = `bold ${Math.round(W * 0.16)}px Chivo, sans-serif`;
+    logo(g, W / 2, H * 0.14, W * 0.8);
+    g.font = `bold ${Math.round(W * 0.14)}px Chivo, sans-serif`;
     g.textAlign = 'center';
-    g.fillText('PCS', W / 2, H * 0.3);
+    g.fillText('PCS', W / 2, H * 0.33);
     g.font = `${Math.round(W * 0.07)}px Chivo, sans-serif`;
     g.fillStyle = '#4a5560';
-    g.fillText('2.5 MW', W / 2, H * 0.4);
+    g.fillText('2.5 MW', W / 2, H * 0.42);
   },
   // MCR / building walls with windows and a door
   wall(c) {
