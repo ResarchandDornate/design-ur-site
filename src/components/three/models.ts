@@ -64,9 +64,33 @@ export function frontFace(i: Item): keyof Faces | null {
 }
 const opposite: Record<string, keyof Faces> = { px: 'nx', nx: 'px', py: 'ny', ny: 'py' };
 
+/**
+ * Ultima foundation (site photo, 11.11.26): two RCC plinth beams under the long sides of the
+ * container, each standing on four pillars, open between the pillars.
+ */
+function ultimaFoundation(i: Item, g: THREE.Group) {
+  if (i.base < 0.05) return;
+  const longX = i.l >= i.w;
+  const L = Math.max(i.l, i.w);
+  const Wd = Math.min(i.l, i.w);
+  const beamH = Math.min(0.3, i.base * 0.4);
+  const pillarH = i.base - beamH;
+  const beamW = 0.45;
+  const pillarL = 0.75;
+  const c = CONCRETE();
+  const at = (u: number, v: number, l: number, w: number, h: number, z0: number) =>
+    g.add(longX ? box(l, w, h, z0, c, u, v) : box(w, l, h, z0, c, v, u));
+  for (const sgn of [-1, 1]) {
+    const v = sgn * (Wd / 2 - beamW / 2 + 0.05);
+    at(0, v, L + 0.1, beamW, beamH, pillarH); // plinth beam
+    for (let k = 0; k < 4; k++) at(-L / 2 + pillarL / 2 + (k * (L - pillarL)) / 3, v, pillarL, beamW + 0.15, pillarH, 0); // pillars
+  }
+}
+
 function container(i: Item): THREE.Group {
   const g = new THREE.Group();
-  plinth(i, g);
+  if (i.product === 'ultima_350') ultimaFoundation(i, g);
+  else plinth(i, g);
   const longX = i.l >= i.w;
   const side = texMat('cside', 1024, 490);
   const front = frontFace(i) ?? (longX ? 'px' : 'py');
@@ -84,7 +108,12 @@ function container(i: Item): THREE.Group {
 
 function cabinet(i: Item): THREE.Group {
   const g = new THREE.Group();
-  plinth(i, g, 0.1);
+  if (i.product === 'aqua_4_261') {
+    // Aqua 4 (Aditya, 19.12.26): two pedestals at the cabinet's width, front to back, open between
+    // them for bottom cable entry
+    const pw = 0.25;
+    for (const s of [-1, 1]) g.add(box(pw, i.w, i.base, 0, CONCRETE(), s * (i.l / 2 - pw / 2), 0));
+  } else plinth(i, g, 0.1);
   g.add(box(i.l + 0.04, i.w + 0.04, 0.12, i.base, std('#2b2f33', 0.8))); // dark base frame, as in the renders
   const side = texMat('kside', 256, 512);
   const front = frontFace(i) ?? 'ny';
@@ -175,12 +204,13 @@ export function buildModel(i: Item): THREE.Group | null {
     case 'aux_transformer':
       return transformer(i, true);
     case 'lt_panel':
+    case 'ems_panel':
     case 'rmu': {
       const g = new THREE.Group();
       plinth(i, g);
       const side = texMat('kside', 256, 512);
       g.add(box(i.l, i.w, i.h, i.base, { px: side, nx: side, py: side, ny: side, top: std('#dfe4e8') }));
-      g.add(box(i.l + 0.02, i.w + 0.02, 0.08, i.base + i.h * 0.62, std(i.kind === 'rmu' ? '#3a8f5a' : '#1f4f86')));
+      g.add(box(i.l + 0.02, i.w + 0.02, 0.08, i.base + i.h * 0.62, std(i.kind === 'rmu' ? '#3a8f5a' : i.kind === 'ems_panel' ? '#2f6fb5' : '#1f4f86')));
       return g;
     }
     case 'plinth': {

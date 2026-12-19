@@ -1,5 +1,6 @@
 import { batteriesOf, FAMILIES } from '../data/catalog';
-import { DOD, RTE, unitPowerKw } from '../engine/sizing';
+import { RTE, dodOf, unitPowerKw } from '../engine/sizing';
+import { MAX_PER_PANEL, isAqua4 } from '../engine/layout/aqua';
 import { useSizing } from '../store/derived';
 import { useProjectUI } from '../store/project';
 import { fmtMwh } from './format';
@@ -44,6 +45,14 @@ export default function BatteryPanel() {
             </button>
           </div>
         </>
+      ) : isAqua4(p.key) ? (
+        <label className="field">
+          Cabinets per LT panel
+          <input
+            type="number" min={1} max={MAX_PER_PANEL} step={1} value={s.aquaTopo.perPanel}
+            onChange={(e) => s.set({ aquaTopo: { ...s.aquaTopo, perPanel: Math.max(1, Math.min(MAX_PER_PANEL, Math.round(Number(e.target.value)) || 1)) } })}
+          />
+        </label>
       ) : (
         <label className="field">
           Cabinets per LT panel / AC combiner
@@ -72,7 +81,7 @@ export default function BatteryPanel() {
       </div>
       <div className="seg small">
         <button className={s.basis === 'delivered' ? 'on' : ''} onClick={() => s.set({ basis: 'delivered' })}>
-          Delivered (× {DOD} DoD × {RTE} RtE)
+          Delivered (× {dodOf(p)} DoD × {RTE} RtE)
         </button>
         <button className={s.basis === 'nameplate' ? 'on' : ''} onClick={() => s.set({ basis: 'nameplate' })}>
           Nameplate

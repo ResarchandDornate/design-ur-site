@@ -6,7 +6,7 @@
  */
 import { useProject } from '../store/project';
 
-const LOCAL = new Set(['photoUrl', 'past', 'future', 'dragging', 'modelFail', 'view', 'flyTo', 'selected', 'multi', 'spinSeq', 'notice']);
+const LOCAL = new Set(['photoUrl', 'past', 'future', 'dragging', 'modelFail', 'view', 'flyTo', 'selected', 'multi', 'spinSeq', 'notice', 'auxRun', 'gridRun']);
 
 type Msg = { t: 'hello' } | { t: 'patch'; patch: Record<string, unknown> };
 

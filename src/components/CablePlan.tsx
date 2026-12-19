@@ -16,6 +16,7 @@ const FILL: Record<string, [string, string]> = {
   transformer: ['#7c8a63', '#55613f'],
   aux_transformer: ['#a7b47c', '#6e7a48'],
   lt_panel: ['#9fb2c0', '#5b6b75'],
+  ems_panel: ['#cfd8e3', '#2f6fb5'],
   rmu: ['#8e9ba8', '#5b6b75'],
   mcr: ['#e4ddcf', '#9c8f7a'],
   building: ['#e4ddcf', '#9c8f7a'],
@@ -25,8 +26,8 @@ const FILL: Record<string, [string, string]> = {
   zone: ['rgba(229,100,90,0.12)', '#e5645a'],
   road: ['#d5dade', '#d5dade'],
 };
-const ORDER = ['zone', 'road', 'parking', 'substation', 'building', 'plinth', 'firewall', 'battery', 'pcs', 'lt_panel', 'rmu', 'mcr', 'aux_transformer', 'transformer'];
-const PICKABLE = new Set(['battery', 'pcs', 'plinth', 'transformer', 'aux_transformer', 'lt_panel']);
+const ORDER = ['zone', 'road', 'parking', 'substation', 'building', 'plinth', 'firewall', 'battery', 'pcs', 'lt_panel', 'ems_panel', 'rmu', 'mcr', 'aux_transformer', 'transformer'];
+const PICKABLE = new Set(['battery', 'pcs', 'plinth', 'transformer', 'aux_transformer', 'lt_panel', 'ems_panel']);
 const LABELLED = new Set(['transformer', 'aux_transformer', 'mcr', 'rmu', 'substation', 'building']);
 
 interface Props {
@@ -132,7 +133,7 @@ export default function CablePlan({ items, runs, open, show, showSections = true
     }
   };
 
-  const visible = (r: CableRun) => (r.kind === 'dc' ? show.dc : r.kind === 'lvac' ? show.lvac : show.aux);
+  const visible = (r: CableRun) => (r.kind === 'dc' ? show.dc : r.kind === 'lvac' || r.kind === 'cabac' || r.kind === 'ltout' ? show.lvac : show.aux);
   const fs = Math.max(0.9, Math.min(vb.w, vb.h) / 70); // label size in metres, readable at any zoom
   const sorted = [...items].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 

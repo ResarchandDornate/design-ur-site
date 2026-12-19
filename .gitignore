@@ -5,3 +5,5 @@ dist/
 *.pdf
 *.mp4
 .DS_Store
+.vercel
+*.zip

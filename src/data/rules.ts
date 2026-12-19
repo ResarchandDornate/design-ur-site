@@ -16,6 +16,8 @@ export type RuleKey =
   | 'battery_gap_container_m'
   | 'battery_gap_cabinet_m'
   | 'cabinet_front_clear_m'
+  | 'cabinet_back_clear_m'
+  | 'cabinet_side_gap_m'
   | 'trf_to_battery_m'
   | 'trf_to_battery_with_wall_m'
   | 'trf_to_trf_m'
@@ -42,6 +44,8 @@ export const RULE_DEFS: RuleDef[] = [
     source: 'NFPA 855:2023 §9.5.2.6.1 near exposures (skill nfpa_exposure_m)' },
   { key: 'cabinet_front_clear_m', label: 'Cabinet front clearance / aisle', unit: 'm', confirmed: true,
     source: 'Aqua 4 user manual §3.1.2 (front ≥ 2000 mm), via products.json' },
+  { key: 'cabinet_back_clear_m', label: 'Aqua 4 rear clearance', unit: 'm', confirmed: true, source: 'Aditya, 19.12.26 (Aqua 4: ≥ 1.2 m behind)' },
+  { key: 'cabinet_side_gap_m', label: 'Aqua 4 side gap (side by side)', unit: 'm', confirmed: true, source: 'Aditya, 19.12.26 (Aqua 4: ≥ 0.3 m at the sides)' },
   { key: 'trf_to_battery_m', label: 'Transformer ↔ battery (no fire wall)', unit: 'm', confirmed: true, source: SKILL },
   { key: 'trf_to_battery_with_wall_m', label: 'Transformer ↔ battery (with fire wall)', unit: 'm', confirmed: true, source: SKILL },
   { key: 'trf_to_trf_m', label: 'Transformer ↔ transformer', unit: 'm', confirmed: true, source: `${SKILL}; IEC 61936-1, 1–2 kL oil` },
@@ -57,6 +61,8 @@ export const UNITYESS_STANDARD: RuleValues = {
   battery_gap_container_m: 3.0,
   battery_gap_cabinet_m: 1.2,
   cabinet_front_clear_m: 2.0,
+  cabinet_back_clear_m: 1.2,
+  cabinet_side_gap_m: 0.3,
   trf_to_battery_m: 7.5,
   trf_to_battery_with_wall_m: 3.0,
   trf_to_trf_m: 3.0,

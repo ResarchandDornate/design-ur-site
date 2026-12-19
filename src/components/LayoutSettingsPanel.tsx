@@ -4,7 +4,7 @@
  */
 import { product } from '../data/catalog';
 import { defaultSpacing } from '../engine/layout/blocks';
-import { mvaFor, UNIT_MW } from '../engine/layout/transformers';
+import { mvaFor, TRF_LV_WINDINGS, TRF_MAX_MVA, unitCap, UNIT_MW } from '../engine/layout/transformers';
 import { useProjectUI } from '../store/project';
 
 export default function LayoutSettingsPanel() {
@@ -58,8 +58,8 @@ export default function LayoutSettingsPanel() {
             </label>
           </div>
           <p className="hint">
-            One transformer for the whole block; another is added for every {s.trf.maxUnits} PCS ({s.trf.maxUnits} × {UNIT_MW} MW ={' '}
-            {(s.trf.maxUnits * UNIT_MW).toFixed(1)} MW, ≈ {mvaFor(s.trf.maxUnits * UNIT_MW, s.trf)} MVA). Sizes are indicative.
+            Another transformer is added for every {unitCap(s.trf)} PCS ({unitCap(s.trf)} × {UNIT_MW} MW, ≈ {mvaFor(unitCap(s.trf) * UNIT_MW, s.trf)} MVA). Each PCS has its own LV winding;
+            a transformer has at most {TRF_LV_WINDINGS} LV windings and {TRF_MAX_MVA} MVA, the largest built in India. Sizes are indicative.
           </p>
         </>
       )}

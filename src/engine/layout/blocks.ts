@@ -21,6 +21,13 @@ import type { Cell, CellItem, PatternId } from './types';
 
 const DOWN: [number, number] = [0, -1];
 
+/**
+ * Ultima foundation (Aditya, 11.11.26, from site photo): two RCC plinth beams under the long sides,
+ * each on four pillars (eight pillars in all), open between the pillars. Indicative height to the
+ * container underside; visual only, the civil design fixes it.
+ */
+export const ULTIMA_FOUNDATION_H = 0.8;
+
 function box(
   kind: CellItem['kind'], key: string | undefined, label: string,
   x0: number, y0: number, l: number, w: number, h: number, base = 0, extra: Partial<CellItem> = {},
@@ -37,7 +44,7 @@ function ultimaColumn(xc: number, r: RuleValues, pcsX?: number) {
   return {
     items: [
       box('pcs', 'pcs_hv_2500', 'PCSHV 2500', (pcsX ?? xc) - P.l / 2, 0, P.l, P.w, P.h, 0.3),
-      box('battery', 'ultima_350', 'Ultima 350', xc - U.w / 2, yB, U.w, U.l, U.h, 0.3, { front: DOWN, battery: true }),
+      box('battery', 'ultima_350', 'Ultima 350', xc - U.w / 2, yB, U.w, U.l, U.h, ULTIMA_FOUNDATION_H, { front: DOWN, battery: true }),
     ] as CellItem[],
     depth: yB + U.l,
   };
@@ -90,11 +97,11 @@ export function buildCell(pattern: PatternId, r: RuleValues, cabinetKey = 'aqua_
     const d = U.w;
     const items: CellItem[] = [];
     let x = 0;
-    items.push(box('battery', 'ultima_350', 'Ultima 350', x, 0, U.l, U.w, U.h, 0.3, { front: [1, 0], battery: true }));
+    items.push(box('battery', 'ultima_350', 'Ultima 350', x, 0, U.l, U.w, U.h, ULTIMA_FOUNDATION_H, { front: [1, 0], battery: true }));
     x += U.l + g;
     items.push(box('pcs', 'pcs_hv_2500', 'PCSHV 2500 (2 DC inputs)', x, d / 2 - P.w / 2, P.l, P.w, P.h, 0.3));
     x += P.l + g;
-    items.push(box('battery', 'ultima_350', 'Ultima 350', x, 0, U.l, U.w, U.h, 0.3, { front: [-1, 0], battery: true }));
+    items.push(box('battery', 'ultima_350', 'Ultima 350', x, 0, U.l, U.w, U.h, ULTIMA_FOUNDATION_H, { front: [-1, 0], battery: true }));
     x += U.l;
     return { ...base, pattern, w: x, d, items, batteries: 2, gapX: spacing.unit, mirrorPairs: false };
   }

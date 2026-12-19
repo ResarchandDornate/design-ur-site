@@ -14,7 +14,8 @@ export type Kind =
   | 'building'
   | 'parking'
   | 'zone'
-  | 'plinth'; // shared concrete pedestal under a row of PCS
+  | 'plinth' // shared concrete pedestal under a row of PCS
+  | 'ems_panel'; // master EMS / communication panel (Aqua 4, 19.12.26)
 
 /** One placed thing, in local metres (x east, y north) around the layout origin. */
 export interface Item {
@@ -36,6 +37,8 @@ export interface Item {
   section?: number; // 1-based section (one transformer's worth of blocks, ≤ 7 PCS)
   mva?: number; // transformers: rating
   serves?: string[]; // transformers: ids of the PCS / AC combiners they collect
+  ltIn?: number; // LT panels: cabinets (250 A 4P input breakers) on this panel
+  ltOutA?: number; // LT panels: output breaker, A
 }
 
 /** Item geometry inside a cell, before placement: axis-aligned box, front direction in cell frame. */

@@ -208,21 +208,24 @@ describe('face-to-face sections (reference sketch)', () => {
   const site: [number, number][] = [[-160, -130], [170, -120], [150, 160], [-140, 150]];
   const go = (pattern: PatternId, n: number) =>
     pack({ usable: site, obstacles: [], poc: [120, 0], pattern, rules: r, batteriesNeeded: n, withServices: true, feederMw: 2.5 });
-  it('7 containers → one section, 4 + 3 facing rows, transformer between them', () => {
-    const o = go('u11-f2f', 7).find((x) => x.fits)!;
+  // 11.11.26: one PCS per LV winding, at most 4 windings (17.6 MVA cap) per transformer
+  it('4 containers → one section, 2 + 2 facing rows, transformer between them', () => {
+    const o = go('u11-f2f', 4).find((x) => x.fits)!;
     const t = o.items.filter((i) => i.kind === 'transformer');
     expect(t).toHaveLength(1);
-    expect(t[0]!.serves).toHaveLength(7);
+    expect(t[0]!.serves).toHaveLength(4);
     expect(new Set(o.items.filter((i) => i.kind === 'battery').map((i) => i.section))).toEqual(new Set([1]));
     // the transformer sits between the two rows: containers on both sides of it
     const local = (i: { cx: number; cy: number }) => rotatePoint([i.cx - t[0]!.cx, i.cy - t[0]!.cy], [0, 0], -o.angle)[1];
     const ys = o.items.filter((i) => i.kind === 'battery').map(local);
-    expect(ys.filter((y) => y > 0)).toHaveLength(3);
-    expect(ys.filter((y) => y < 0)).toHaveLength(4);
+    expect(ys.filter((y) => y > 0)).toHaveLength(2);
+    expect(ys.filter((y) => y < 0)).toHaveLength(2);
   });
-  it('20 containers → 3 sections (7 + 7 + 6), each with its own transformer', () => {
+  it('20 containers → 5 sections of 4, each with its own transformer under 17.6 MVA', () => {
     const o = go('u11-f2f', 20).find((x) => x.fits)!;
-    expect(o.items.filter((i) => i.kind === 'transformer').map((t) => t.serves!.length)).toEqual([7, 7, 6]);
+    const t = o.items.filter((i) => i.kind === 'transformer');
+    expect(t.map((x) => x.serves!.length)).toEqual([4, 4, 4, 4, 4]);
+    for (const x of t) expect(x.mva!).toBeLessThanOrEqual(17.6);
   });
   for (const [p, n] of [['u11-f2f', 6], ['u11-f2f', 20], ['u11-f2f', 40], ['u21-f2f', 13], ['u21-f2f', 40]] as [PatternId, number][]) {
     it(`${p} × ${n}: every fitting arrangement passes all checks`, () => {
@@ -231,10 +234,10 @@ describe('face-to-face sections (reference sketch)', () => {
       for (const o of opts) expect(checkLayout(o.items, site, r).filter((f) => f.level === 'error')).toEqual([]);
     });
   }
-  it('other patterns are split into sections of ≤ 7 PCS too', () => {
+  it('other patterns are split into sections of ≤ 4 PCS too', () => {
     const o = pack({ usable: site, obstacles: [], poc: [0, 0], pattern: 'u11-row', rules: r, batteriesNeeded: 16, withServices: true, feederMw: 2.5 }).find((x) => x.fits)!;
     const secs = new Set(o.items.filter((i) => i.kind === 'battery').map((i) => i.section));
-    expect(secs.size).toBe(3);
+    expect(secs.size).toBe(4);
   });
 });
 
@@ -301,15 +304,15 @@ describe('cables (version 2)', () => {
   const site: [number, number][] = [[-160, -130], [170, -120], [150, 160], [-140, 150]];
   const opt = (pattern: PatternId, n: number) =>
     pack({ usable: site, obstacles: [], poc: [120, 0], pattern, rules: r, batteriesNeeded: n, withServices: true, feederMw: 2.5 }).find((x) => x.fits)!;
-  it('7 containers, face to face: 7 DC + 7 LV AC + aux feed + 7 aux, × 1.1', () => {
+  it('7 containers, face to face (two sections): 7 DC + 7 LV AC + 2 aux feeds + 7 aux, × 1.1', () => {
     const o = opt('u11-f2f', 7);
     const { runs, open } = routeCables(o.items, DEFAULT_CABLES);
     const n = (k: string) => runs.filter((x) => x.kind === k).length;
-    expect([n('dc'), n('lvac'), n('auxfeed'), n('aux')]).toEqual([7, 7, 1, 7]);
+    expect([n('dc'), n('lvac'), n('auxfeed'), n('aux')]).toEqual([7, 7, 2, 7]);
     for (const x of runs) expect(x.lengthM).toBeCloseTo(x.routeM * 1.1, 6);
     // DC link is the 2 m fan-end gap, straight
     for (const x of runs.filter((q) => q.kind === 'dc')) expect(x.routeM).toBeCloseTo(r.battery_to_pcs_m, 1);
-    expect(open).toHaveLength(1); // the HV side is left open
+    expect(open).toHaveLength(2); // each transformer's HV side is left open
   });
   it('LV AC routes are short: never longer than the Manhattan distance PCS ↔ transformer centres', () => {
     for (const p of ['u11-f2f', 'u11-plinth'] as PatternId[]) {

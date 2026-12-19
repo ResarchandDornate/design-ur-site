@@ -28,8 +28,13 @@ export interface SizingResult {
   powerCheck: 'ok' | 'not-applicable' | 'none-requested';
 }
 
-export function usableFactor(basis: Basis): number {
-  return basis === 'delivered' ? DOD * RTE : 1;
+/** Depth of discharge per product: Aqua 100 % (Aditya, 19.12.26), else the sizer's 95 %. */
+export function dodOf(p?: Pick<Product, 'family'> | null): number {
+  return p?.family === 'Aqua' ? 1 : DOD;
+}
+
+export function usableFactor(basis: Basis, p?: Pick<Product, 'family'> | null): number {
+  return basis === 'delivered' ? dodOf(p) * RTE : 1;
 }
 
 /**
@@ -49,7 +54,7 @@ export function sizeFleet(p: Product, input: SizingInput, coupling: Coupling = '
   const e = p.energy_mwh;
   if (typeof e !== 'number' || e <= 0) throw new Error(`${p.label} has no energy rating in the catalogue`);
   if (!(input.requiredMwh > 0)) throw new Error('Required energy must be positive');
-  const perUnit = e * usableFactor(input.basis);
+  const perUnit = e * usableFactor(input.basis, p);
   const unitsByEnergy = Math.ceil(input.requiredMwh / perUnit - 1e-9);
   let unitsByPower: number | null = null;
   let powerCheck: SizingResult['powerCheck'] = 'none-requested';
@@ -68,8 +73,8 @@ export function sizeFleet(p: Product, input: SizingInput, coupling: Coupling = '
     unitsByEnergy,
     unitsByPower,
     installedMwh: units * e,
-    deliveredMwh: units * e * DOD * RTE,
-    perUnitDeliveredMwh: e * DOD * RTE,
+    deliveredMwh: units * e * dodOf(p) * RTE,
+    perUnitDeliveredMwh: e * dodOf(p) * RTE,
     powerCheck,
   };
 }

@@ -6,7 +6,7 @@ import type { XY } from '../geo';
 import { corners, insidePolygon, polyDistance, segmentCrossesPoly } from '../rect';
 import type { RuleValues } from '../../data/rules';
 import type { Item } from './types';
-import { DEFAULT_TRF, UNIT_MW, mvaFor, type TrfSettings } from './transformers';
+import { DEFAULT_TRF, UNIT_MW, mvaFor, unitCap, type TrfSettings } from './transformers';
 import { product } from '../../data/catalog';
 
 export interface Finding {
@@ -15,7 +15,7 @@ export interface Finding {
   ids: string[];
 }
 
-const SOLID = new Set(['battery', 'pcs', 'transformer', 'firewall', 'lt_panel', 'rmu', 'mcr', 'aux_transformer', 'substation', 'building']);
+const SOLID = new Set(['battery', 'pcs', 'transformer', 'firewall', 'lt_panel', 'ems_panel', 'rmu', 'mcr', 'aux_transformer', 'substation', 'building']);
 const EXPOSURE = new Set(['building', 'substation', 'parking']);
 
 const f1 = (n: number) => n.toFixed(1);
@@ -34,8 +34,8 @@ export function checkLayout(items: Item[], usable: XY[] | null, r: RuleValues, t
   if (needMva > 0 && haveMva + 0.05 < needMva)
     out.push({ level: 'error', msg: `Transformer capacity ${haveMva.toFixed(1)} MVA < ${needMva} MVA needed (${trf.factor} × ${(pcsMw + cabMw).toFixed(1)} MW)`, ids: trfs.map((t) => t.id) });
   for (const t of trfs)
-    if ((t.serves?.length ?? 0) > trf.maxUnits && pcsMw > 0)
-      out.push({ level: 'error', msg: `${t.id} collects ${t.serves?.length} PCS; the limit is ${trf.maxUnits} per transformer`, ids: [t.id] });
+    if ((t.serves?.length ?? 0) > unitCap(trf) && pcsMw > 0)
+      out.push({ level: 'error', msg: `${t.id} collects ${t.serves?.length} PCS; the limit is ${unitCap(trf)} per transformer (one per LV winding, 17.6 MVA at most)`, ids: [t.id] });
   const poly = new Map(items.map((i) => [i.id, corners(i)]));
   const P = (i: Item) => poly.get(i.id)!;
   const isContainer = (i: Item) => i.kind === 'battery' && i.product === 'ultima_350';
@@ -75,6 +75,19 @@ export function checkLayout(items: Item[], usable: XY[] | null, r: RuleValues, t
         continue;
       }
       // battery ↔ battery
+      if (A.kind === 'battery' && B.kind === 'battery' && A.product === 'aqua_4_261' && B.product === 'aqua_4_261') {
+        // Aqua 4 (Aditya, 19.12.26): 0.3 m side by side; across rows 2.0 m where a front looks at the
+        // other cabinet, 1.2 m back to back
+        const t = (A.rot * Math.PI) / 180;
+        const across = Math.abs(-(B.cx - A.cx) * Math.sin(t) + (B.cy - A.cy) * Math.cos(t)) > Math.abs((B.cx - A.cx) * Math.cos(t) + (B.cy - A.cy) * Math.sin(t));
+        let need = r.cabinet_side_gap_m;
+        if (across) {
+          const faces = (X: Item, Y: Item) => X.frontDeg !== undefined && Math.cos(((X.frontDeg) * Math.PI) / 180) * (Y.cx - X.cx) + Math.sin(((X.frontDeg) * Math.PI) / 180) * (Y.cy - X.cy) > 0;
+          need = faces(A, B) || faces(B, A) ? r.cabinet_front_clear_m : r.cabinet_back_clear_m;
+        }
+        if (d < need - 1e-3) out.push({ level: 'error', msg: `Aqua 4 gap ${f1(d)} m < ${need} m (${across ? 'between rows' : 'side by side'})`, ids: [A.id, B.id] });
+        continue;
+      }
       if (A.kind === 'battery' && B.kind === 'battery') {
         const need = isContainer(A) || isContainer(B) ? r.battery_gap_container_m : Math.min(r.battery_gap_cabinet_m, r.cabinet_front_clear_m);
         if (d < need - 1e-3) out.push({ level: 'error', msg: `Battery gap ${f1(d)} m < ${need} m`, ids: [A.id, B.id] });

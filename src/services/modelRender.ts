@@ -10,6 +10,7 @@ import { toLocal, type LngLat } from '../engine/geo';
 import type { Item } from '../engine/layout/types';
 import { buildModel, frontFace } from '../components/three/models';
 import { loadLogo, logoIsReady } from '../components/three/textures';
+import { corners as rectCorners } from '../engine/rect';
 
 export type ViewName = 'iso' | 'top' | 'front' | 'side';
 export interface Drawing {
@@ -75,8 +76,9 @@ function buildScene(items: Item[], plot: [number, number][]) {
       m.rotation.z = (it.rot * Math.PI) / 180;
       m.receiveShadow = true;
       scene.add(m);
-      const r = Math.max(it.l, it.w) / 2;
-      if (inFrame(it)) box.expandByPoint(new THREE.Vector3(it.cx - r, it.cy - r, 0)).expandByPoint(new THREE.Vector3(it.cx + r, it.cy + r, 0));
+      // the true corners: a long road counted as a square (half its length each way) padded every
+      // view with empty ground (31.10.26)
+      if (inFrame(it)) for (const [x, y] of rectCorners(it)) box.expandByPoint(new THREE.Vector3(x, y, 0));
       continue;
     }
     const sig = `${it.kind}|${it.product}|${it.l}|${it.w}|${it.h}|${it.base}|${frontFace(it) ?? ''}`;
@@ -96,7 +98,7 @@ function buildScene(items: Item[], plot: [number, number][]) {
   // ground: the plot in light grey with a teal outline; the views frame the equipment, not the plot
   if (plot.length >= 3) {
     const shape = new THREE.Shape(plot.map(([x, y]) => new THREE.Vector2(x, y)));
-    const ground = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: '#eef1ef' }));
+    const ground = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: '#dde2df' }));
     ground.receiveShadow = true;
     scene.add(ground);
     const ring = [...plot, plot[0]!].map(([x, y]) => new THREE.Vector3(x, y, 0.03));
@@ -142,7 +144,8 @@ export async function drawViews(items: Item[], origin: LngLat, plotLL: LngLat[],
   const { scene, box, sun } = buildScene(solid, plot);
   const corners: THREE.Vector3[] = [];
   for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
-  // plan and isometric show the whole plot; elevations frame the equipment only
+  // the plan shows the whole plot; the isometric (the report's cover, 31.10.26) and the elevations
+  // frame the equipment, so the yard fills the picture instead of sitting small in the plot
   const withPlot = [...corners, ...plot.map(([x, y]) => new THREE.Vector3(x, y, 0))];
   const rot = rowAngle(solid);
   const centre = box.getCenter(new THREE.Vector3());
@@ -157,7 +160,7 @@ export async function drawViews(items: Item[], origin: LngLat, plotLL: LngLat[],
       // fit the frustum to the yard's corners in camera space, with a margin
       const inv = cam.matrixWorldInverse;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const p of v === 'top' || v === 'iso' ? withPlot : corners) {
+      for (const p of v === 'top' ? withPlot : corners) {
         const q = p.clone().applyMatrix4(inv);
         x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
       }

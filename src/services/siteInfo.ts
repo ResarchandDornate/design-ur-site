@@ -1,7 +1,8 @@
 /**
  * Open-data facts about the site for the free report. Every lookup is optional and fails soft
  * (the report then says "not available"). Sources:
- *  - elevation and climate: Open-Meteo (elevation API, ERA5 archive for the last full year);
+ *  - elevation and climate: Open-Meteo (elevation API; ERA5 archive averaged over the last
+ *    CLIMATE_YEARS full years, so one mild year does not set the picture);
  *  - address: OpenStreetMap Nominatim reverse geocoding;
  *  - things on or next to the plot (trees, water, roads, buildings, power lines, rail):
  *    OpenStreetMap via the Overpass API.
@@ -18,12 +19,18 @@ export interface Obstruction {
 export interface SiteInfo {
   elevationM: number | null;
   climate: {
-    year: number;
+    fromYear: number;
+    toYear: number;
     meanC: number;
     hottestMonthMaxC: number;
     coldestMonthMinC: number;
-    /** per month (Jan..Dec): mean of daily mean, mean of daily max, mean of daily min */
-    monthly: { mean: number[]; max: number[]; min: number[] };
+    /** hottest single day in the period */
+    recordMaxC: number;
+    /** per month (Jan..Dec), over all years: mean of daily mean, mean of daily max, mean of daily
+     *  min, and the hottest day recorded in that month */
+    monthly: { mean: number[]; max: number[]; min: number[]; record: number[]; rainMm: number[] };
+    /** mean yearly rainfall, mm */
+    annualRainMm: number;
     timezone: string | null;
     utcOffsetH: number | null;
   } | null;
@@ -45,33 +52,56 @@ async function getJson<T>(url: string, init?: RequestInit, ms = 12000): Promise<
   }
 }
 
-async function elevation(lat: number, lon: number) {
+export async function elevation(lat: number, lon: number) {
   const j = await getJson<{ elevation?: number[] }>(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
   return j?.elevation?.[0] ?? null;
 }
 
-async function climate(lat: number, lon: number) {
-  const year = new Date().getFullYear() - 1;
-  const j = await getJson<{ timezone?: string; utc_offset_seconds?: number; daily?: { time: string[]; temperature_2m_mean: (number | null)[]; temperature_2m_max: (number | null)[]; temperature_2m_min: (number | null)[] } }>(
-    `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${year}-01-01&end_date=${year}-12-31&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min&timezone=auto`,
+/** Full years of history the climate figures are averaged over (Aditya, 28.10.26). */
+export const CLIMATE_YEARS = 10;
+
+export async function climate(lat: number, lon: number) {
+  const toYear = new Date().getFullYear() - 1;
+  const fromYear = toYear - CLIMATE_YEARS + 1;
+  const j = await getJson<{ timezone?: string; utc_offset_seconds?: number; daily?: { time: string[]; temperature_2m_mean: (number | null)[]; temperature_2m_max: (number | null)[]; temperature_2m_min: (number | null)[]; precipitation_sum?: (number | null)[] } }>(
+    `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${fromYear}-01-01&end_date=${toYear}-12-31&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`,
+    undefined,
+    25000,
   );
   const d = j?.daily;
   if (!d?.time?.length) return null;
+  const nums = (a: (number | null)[]) => a.filter((x): x is number => typeof x === 'number');
   const mean = (a: (number | null)[]) => {
-    const v = a.filter((x): x is number => typeof x === 'number');
+    const v = nums(a);
     return v.length ? v.reduce((s, x) => s + x, 0) / v.length : NaN;
   };
-  const byMonth = (a: (number | null)[]) =>
-    Array.from({ length: 12 }, (_, m) => mean(a.filter((_, i) => Number(d.time[i]!.slice(5, 7)) === m + 1)));
+  const top = (a: (number | null)[]) => {
+    const v = nums(a);
+    return v.length ? Math.max(...v) : NaN;
+  };
+  const month = d.time.map((t) => Number(t.slice(5, 7)) - 1);
+  const byMonth = (a: (number | null)[], f: (v: (number | null)[]) => number) =>
+    Array.from({ length: 12 }, (_, m) => f(a.filter((_, i) => month[i] === m)));
+  const years = Number(d.time[d.time.length - 1]!.slice(0, 4)) - Number(d.time[0]!.slice(0, 4)) + 1;
   const meanC = mean(d.temperature_2m_mean);
   if (!Number.isFinite(meanC)) return null;
-  const monthly = { mean: byMonth(d.temperature_2m_mean), max: byMonth(d.temperature_2m_max), min: byMonth(d.temperature_2m_min) };
+  const monthly = {
+    mean: byMonth(d.temperature_2m_mean, mean),
+    max: byMonth(d.temperature_2m_max, mean),
+    min: byMonth(d.temperature_2m_min, mean),
+    record: byMonth(d.temperature_2m_max, top),
+    // average monthly total: all the month's rain over the period ÷ the number of years
+    rainMm: byMonth(d.precipitation_sum ?? [], (a) => nums(a).reduce((s, x) => s + x, 0) / years),
+  };
   return {
-    year,
+    fromYear: Number(d.time[0]!.slice(0, 4)),
+    toYear: Number(d.time[d.time.length - 1]!.slice(0, 4)),
     meanC,
     hottestMonthMaxC: Math.max(...monthly.max.filter(Number.isFinite)),
     coldestMonthMinC: Math.min(...monthly.min.filter(Number.isFinite)),
+    recordMaxC: Math.max(...monthly.record.filter(Number.isFinite)),
     monthly,
+    annualRainMm: monthly.rainMm.reduce((s, x) => s + x, 0),
     timezone: j?.timezone ?? null,
     utcOffsetH: typeof j?.utc_offset_seconds === 'number' ? j.utc_offset_seconds / 3600 : null,
   };
@@ -135,4 +165,26 @@ export async function siteInfo(centre: LngLat, boundary: LngLat[]): Promise<Site
   const [lon, lat] = centre;
   const [el, cl, ad, ob] = await Promise.all([elevation(lat, lon), climate(lat, lon), address(lat, lon), obstructions(boundary)]);
   return { elevationM: el, climate: cl, address: ad, obstructions: ob };
+}
+
+/**
+ * Climate and elevation for the Auxiliary analysis, cached in this browser per site centre so the
+ * designer can fetch them during the run on the map and the analysis tab opens on the results.
+ */
+export async function auxSiteData(lat: number, lon: number): Promise<{ climate: SiteInfo['climate']; elevationM: number | null }> {
+  const key = `unitysyst/aux-site2:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  try {
+    const hit = localStorage.getItem(key);
+    if (hit) return JSON.parse(hit);
+  } catch {
+    /* no storage: fetch */
+  }
+  const [c, e] = await Promise.all([climate(lat, lon), elevation(lat, lon)]);
+  const out = { climate: c, elevationM: e };
+  try {
+    if (c) localStorage.setItem(key, JSON.stringify(out));
+  } catch {
+    /* not cached */
+  }
+  return out;
 }

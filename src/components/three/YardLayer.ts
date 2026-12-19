@@ -44,6 +44,25 @@ const BAD_MAT = new THREE.MeshBasicMaterial({ color: '#e5645a', transparent: tru
 const SEL_MAT = new THREE.LineBasicMaterial({ color: '#0a4a54' });
 const SEL_FILL = new THREE.MeshBasicMaterial({ color: '#0e5f6b', transparent: true, opacity: 0.55, depthWrite: false });
 
+// auxiliary-analysis run (31.10.26): each battery glows through a thermal spectrum, a wave sweeping across the yard
+const HEAT_STOPS = ['#1f4fbf', '#1fb5d0', '#8fd3f4', '#f4d03f', '#f08c28', '#d63027'].map((c) => new THREE.Color(c));
+const HEAT_MAT = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.62, depthWrite: false });
+function heatColor(f: number, out: THREE.Color) {
+  const x = Math.max(0, Math.min(1, f)) * (HEAT_STOPS.length - 1);
+  const k = Math.min(HEAT_STOPS.length - 2, Math.floor(x));
+  return out.copy(HEAT_STOPS[k]!).lerp(HEAT_STOPS[k + 1]!, x - k);
+}
+
+// grid-behaviour run (11.11.26): voltage-event pulses radiate from each step-up transformer through
+// the PCS to the containers, deep navy at rest, teal to cyan at the front, a white flash at its edge
+const GRID_STOPS = ['#0b2545', '#0e6f7c', '#19b6c9', '#7fe7f2', '#ffffff'].map((c) => new THREE.Color(c));
+const GRID_MAT = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false });
+function gridColor(f: number, out: THREE.Color) {
+  const x = Math.max(0, Math.min(1, f)) * (GRID_STOPS.length - 1);
+  const k = Math.min(GRID_STOPS.length - 2, Math.floor(x));
+  return out.copy(GRID_STOPS[k]!).lerp(GRID_STOPS[k + 1]!, x - k);
+}
+
 export class YardLayer implements CustomLayerInterface {
   id = 'yard-3d';
   type = 'custom' as const;
@@ -58,6 +77,11 @@ export class YardLayer implements CustomLayerInterface {
   private tpls = new Map<string, Template>();
   private origin: LngLat | null = null;
   private count = 0;
+  private batteries: Item[] = [];
+  private heatMesh: THREE.InstancedMesh | null = null;
+  private elec: Item[] = [];
+  private elecDist: number[] = [];
+  private gridMesh: THREE.InstancedMesh | null = null;
 
   constructor() {
     this.scene.add(this.root);
@@ -182,7 +206,105 @@ export class YardLayer implements CustomLayerInterface {
         this.tpls.delete(sig);
       }
     this.count = n;
+    this.batteries = items.filter((i) => i.kind === 'battery');
+    if (this.heatMesh) this.heat(null);
+    this.elec = items.filter((i) => i.kind === 'battery' || i.kind === 'pcs' || i.kind === 'transformer');
+    const srcs = items.filter((i) => i.kind === 'transformer');
+    const cx = this.elec.reduce((a, i) => a + i.cx, 0) / Math.max(1, this.elec.length);
+    const cy = this.elec.reduce((a, i) => a + i.cy, 0) / Math.max(1, this.elec.length);
+    const from = srcs.length ? srcs.map((t) => [t.cx, t.cy]) : [[cx, cy]];
+    this.elecDist = this.elec.map((i) => Math.min(...from.map(([x, y]) => Math.hypot(i.cx - x!, i.cy - y!))));
+    if (this.gridMesh) this.grid(null);
     this.syncOverlays(items, bad, selected);
+    this.map?.triggerRepaint();
+  }
+
+  /**
+   * Thermal shading of every battery for the auxiliary-analysis run. `t` in seconds since the run
+   * started; null removes it. Colours oscillate blue → cyan → light blue → yellow → orange → red
+   * and back, phase-shifted along the yard so the change reads as a wave.
+   */
+  heat(t: number | null) {
+    if (t === null) {
+      if (this.heatMesh) {
+        this.root.remove(this.heatMesh);
+        this.heatMesh.dispose();
+        this.heatMesh = null;
+      }
+      this.map?.triggerRepaint();
+      return;
+    }
+    const list = this.batteries;
+    if (!list.length) return;
+    if (!this.heatMesh || this.heatMesh.count !== list.length) {
+      if (this.heatMesh) (this.root.remove(this.heatMesh), this.heatMesh.dispose());
+      const m = new THREE.InstancedMesh(UNIT_BOX, HEAT_MAT, list.length);
+      m.frustumCulled = false;
+      m.renderOrder = 2;
+      const M = new THREE.Matrix4();
+      list.forEach((it, k) => {
+        const h = it.base + it.h + 0.06;
+        M.compose(new THREE.Vector3(it.cx, it.cy, h / 2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (it.rot * Math.PI) / 180), new THREE.Vector3(it.l + 0.12, it.w + 0.12, h));
+        m.setMatrixAt(k, M);
+      });
+      m.instanceMatrix.needsUpdate = true;
+      this.heatMesh = m;
+      this.root.add(m);
+    }
+    const xs = list.map((i) => i.cx + i.cy * 0.35);
+    const lo = Math.min(...xs);
+    const span = Math.max(1, Math.max(...xs) - lo);
+    const c = new THREE.Color();
+    list.forEach((_, k) => {
+      const phase = ((xs[k]! - lo) / span) * Math.PI * 0.9;
+      const f = 0.5 - 0.5 * Math.cos(t * 2.4 - phase); // 0..1..0, about 2.6 s a swing
+      this.heatMesh!.setColorAt(k, heatColor(f, c));
+    });
+    this.heatMesh.instanceColor!.needsUpdate = true;
+    this.map?.triggerRepaint();
+  }
+
+  /**
+   * Grid-behaviour run: pulses travel out from every step-up transformer through its PCS to the
+   * containers, as if each were a voltage event the plant rides through. `t` in seconds; null removes it.
+   */
+  grid(t: number | null) {
+    if (t === null) {
+      if (this.gridMesh) {
+        this.root.remove(this.gridMesh);
+        this.gridMesh.dispose();
+        this.gridMesh = null;
+      }
+      this.map?.triggerRepaint();
+      return;
+    }
+    const list = this.elec;
+    if (!list.length) return;
+    if (!this.gridMesh || this.gridMesh.count !== list.length) {
+      if (this.gridMesh) (this.root.remove(this.gridMesh), this.gridMesh.dispose());
+      const m = new THREE.InstancedMesh(UNIT_BOX, GRID_MAT, list.length);
+      m.frustumCulled = false;
+      m.renderOrder = 2;
+      const M = new THREE.Matrix4();
+      list.forEach((it, k) => {
+        const h = it.base + it.h + 0.06;
+        M.compose(new THREE.Vector3(it.cx, it.cy, h / 2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (it.rot * Math.PI) / 180), new THREE.Vector3(it.l + 0.12, it.w + 0.12, h));
+        m.setMatrixAt(k, M);
+      });
+      m.instanceMatrix.needsUpdate = true;
+      this.gridMesh = m;
+      this.root.add(m);
+    }
+    const far = Math.max(20, ...this.elecDist);
+    const period = 1.5; // s per pulse
+    const c = new THREE.Color();
+    list.forEach((_, k) => {
+      const s = (t / period) * (far + 25) - this.elecDist[k]!; // metres behind the front
+      const back = ((s % (far + 25)) + far + 25) % (far + 25);
+      const f = t < 0.15 ? 0 : back < 2 ? 1 - back * 0.08 : Math.max(0, 0.84 * Math.exp(-(back - 2) / 9));
+      this.gridMesh!.setColorAt(k, gridColor(f, c));
+    });
+    this.gridMesh.instanceColor!.needsUpdate = true;
     this.map?.triggerRepaint();
   }
 

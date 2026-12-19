@@ -5,30 +5,32 @@ import { submitLead, validateContact } from '../services/leads';
 import { savePhoto } from '../services/photoStore';
 
 /**
- * Contact details for a new project. `canContinue` offers to keep the site
- * already saved in this browser instead of starting from scratch.
+ * Contact details for a new project, asked on every sign-in. Bypass (Aditya, 28.10.26) starts a
+ * new project straight away without them, for internal use away from a customer; no lead is sent.
  */
-export default function NewProjectDialog({ canContinue, onDone, onCancel }: { canContinue: boolean; onDone: () => void; onCancel?: () => void }) {
+export default function NewProjectDialog({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
   const s = useProjectUI();
   const [f, setF] = useState({ project: 'New site', name: '', company: '', phone: '', email: '' });
   const [tried, setTried] = useState(false);
   const errs = validateContact(f);
   const ok = !Object.keys(errs).length;
 
-  const go = async (fresh: boolean) => {
-    if (!fresh && s.contact) return onDone(); // details already given for this site (e.g. in another tab)
+  const go = async () => {
     setTried(true);
     if (!ok) return;
     const contact = { name: f.name.trim(), company: f.company.trim() || undefined, phone: f.phone.trim(), email: f.email.trim(), at: new Date().toISOString() };
-    const projectName = fresh ? f.project.trim() || 'New site' : s.projectName;
-    if (fresh) {
-      s.newProject(contact, projectName);
-      await savePhoto(null);
-    } else s.set({ contact });
+    const projectName = f.project.trim() || 'New site';
+    s.newProject(contact, projectName);
+    await savePhoto(null);
     await submitLead(contact, projectName);
     onDone();
   };
-  const submit = (e: FormEvent) => (e.preventDefault(), go(true));
+  const bypass = async () => {
+    s.newProject(null, f.project.trim() || 'New site');
+    await savePhoto(null);
+    onDone();
+  };
+  const submit = (e: FormEvent) => (e.preventDefault(), go());
   const field = (k: 'name' | 'phone' | 'email', label: string, type: string, ph: string) => (
     <label className="field">
       {label}
@@ -53,15 +55,12 @@ export default function NewProjectDialog({ canContinue, onDone, onCancel }: { ca
         </label>
         {field('phone', 'Contact number', 'tel', '+91 98xxx xxxxx')}
         {field('email', 'Email address', 'email', 'name@company.com')}
-        <p className="hint">Not saved anywhere yet — kept only for this session (and in exported project files) until the lead database is connected.</p>
         <button className="primary" type="submit">
           Start new project
         </button>
-        {canContinue && (
-          <button type="button" onClick={() => go(false)}>
-            Continue “{s.projectName}” saved in this browser
-          </button>
-        )}
+        <button type="button" onClick={bypass}>
+          Bypass
+        </button>
         {onCancel && (
           <button type="button" className="link" onClick={onCancel}>
             Cancel

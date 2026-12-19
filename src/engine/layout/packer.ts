@@ -13,8 +13,8 @@ import type { XY } from '../geo';
 import { corners, insidePolygon, polyDistance, rotatePoint, type ORect } from '../rect';
 import { product } from '../../data/catalog';
 import type { RuleValues } from '../../data/rules';
-import { buildCell, PATTERN_LABEL, type Spacing } from './blocks';
-import { DEFAULT_TRF, UNIT_MW, envelope, mvaFor, placeSectionTransformers, splitFeeders, stripGroups, type Feeder, type TrfSettings } from './transformers';
+import { buildCell, PATTERN_LABEL, ULTIMA_FOUNDATION_H, type Spacing } from './blocks';
+import { DEFAULT_TRF, UNIT_MW, unitCap, envelope, mvaFor, placeSectionTransformers, splitFeeders, stripGroups, type Feeder, type TrfSettings } from './transformers';
 import type { Cell, CellItem, Item, LayoutOption, PatternId } from './types';
 
 export interface PackInput {
@@ -273,7 +273,7 @@ function buildOption(cell: Cell, input: PackInput, f: Formation, centre: XY | nu
   }).sort((a, b) => a.q[0] - b.q[0] || a.q[1] - b.q[1]);
   tOrder.forEach(({ t }, k) => Object.assign(t, { id: `TRF-${k + 1}`, group: `TRF-${k + 1}`, label: t.label.replace(/^TRF-\d+/, `TRF-${k + 1}`) }));
   items.sort((a, b) => (a.kind === 'transformer' && b.kind === 'transformer' ? tOrder.findIndex((x) => x.t === a) - tOrder.findIndex((x) => x.t === b) : 0));
-  const sectioned = assignSections(items, (input.trf ?? DEFAULT_TRF).maxUnits);
+  const sectioned = assignSections(items, unitCap(input.trf ?? DEFAULT_TRF));
   items.splice(0, items.length, ...sectioned);
   const batteries = items.filter((i) => i.kind === 'battery').length;
   const rowsTxt = f.rows === 1 ? `1 row of ${f.cols}` : `${f.rows} rows × ${f.cols}`;
@@ -330,14 +330,19 @@ function packSections(input: PackInput): LayoutOption[] {
   const cell = buildCell(input.pattern, input.rules, input.cabinetKey, input.groupSize, input.spacing);
   const trfS = input.trf ?? DEFAULT_TRF;
   const nCells = Math.ceil(input.batteriesNeeded / cell.batteries); // one PCS per cell
-  const sizes = splitFeeders(nCells, trfS.maxUnits);
+  const sizes = splitFeeders(nCells, unitCap(trfS));
   const S = sizes.length;
   const P = product('pcs_hv_2500');
   const yB = P.w + input.rules.battery_to_pcs_m; // container front behind the cell front
   const env = (k: number) => envelope(mvaFor(k * (input.feederMw ?? UNIT_MW), trfS));
   const maxCols = Math.max(...sizes.map((k) => Math.ceil(k / 2)));
-  const secW = maxCols * cell.w + (maxCols - 1) * cell.gapX;
   const Tw = Math.max(...sizes.map((k) => env(k).w));
+  // the corridor must hold the main transformer with its auxiliary transformer beside it
+  // (11.11.26: sections of at most 4 PCS are narrower than the old 7-PCS sections)
+  const Tl = Math.max(...sizes.map((k) => env(k).l));
+  const auxL = input.withServices || !input.cabinetKey ? auxSize(Math.max(...sizes) * cell.batteries).l : 0;
+  const needW = Tl + 2 * (input.rules.trf_to_trf_m + auxL) + 1;
+  const secW = Math.max(maxCols * cell.w + (maxCols - 1) * cell.gapX, needW);
   const corridor = Math.max(2 * input.rules.trf_to_battery_m + Tw - 2 * yB, cell.road + 2);
   const secH = 2 * cell.d + corridor;
   const gapX = cell.gapX;
@@ -448,7 +453,7 @@ function packPlinth(input: PackInput): LayoutOption[] {
   const sp = input.spacing ?? { unit: r.battery_gap_container_m, b2b: r.battery_gap_container_m };
   const road = r.road_container_width_m;
   const nCells = input.batteriesNeeded; // 1:1: one container per PCS
-  const sizes = splitFeeders(nCells, Math.min(PLINTH_UNITS, trfS.maxUnits));
+  const sizes = splitFeeders(nCells, Math.min(PLINTH_UNITS, unitCap(trfS)));
   const S = sizes.length;
   const env = (k: number) => envelope(mvaFor(k * (input.feederMw ?? UNIT_MW), trfS));
   const Tw = Math.max(...sizes.map((k) => env(k).w));
@@ -519,7 +524,7 @@ function packPlinth(input: PackInput): LayoutOption[] {
             { id: `${id}-0`, kind: 'pcs', product: 'pcs_hv_2500', label: 'PCSHV 2500', group: id, section: sec,
               cx: pc[0], cy: pc[1], l: P.l, w: P.w, h: P.h, base: PLINTH_H, rot: angle, generated: true },
             { id: `${id}-1`, kind: 'battery', product: 'ultima_350', label: 'Ultima 350', group: id, section: sec,
-              cx: bc[0], cy: bc[1], l: U.w, w: U.l, h: U.h, base: 0.3, rot: angle, frontDeg, generated: true },
+              cx: bc[0], cy: bc[1], l: U.w, w: U.l, h: U.h, base: ULTIMA_FOUNDATION_H, rot: angle, frontDeg, generated: true },
           );
           pcsIds.push(`${id}-0`);
         }

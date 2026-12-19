@@ -2,8 +2,8 @@
  * Shared step-up transformers — PURE.
  *
  * Aditya, 13.10.26: one transformer for the whole block by default, sized at
- * ≈ 1.25 × the power it serves, and never more than 7 PCSHV 2500 units
- * (7 × 2.5 MW) on one transformer. Above 7, add another and split evenly.
+ * ≈ 1.25 × the power it serves. 11.11.26: at most 4 PCS (one per LV winding) and 17.6 MVA
+ * per transformer, see TRF_MAX_MVA. Above that, add another and split evenly.
  * Physical sizes are indicative envelopes scaled from the 3 MVA catalogue
  * entry; confirm with the transformer vendor GA.
  */
@@ -18,8 +18,24 @@ export interface TrfSettings {
   maxUnits: number; // max PCS (2.5 MW each) per transformer
 }
 
-export const DEFAULT_TRF: TrfSettings = { factor: 1.25, maxUnits: 7 };
+export const DEFAULT_TRF: TrfSettings = { factor: 1.25, maxUnits: 4 };
 export const UNIT_MW = 2.5; // one PCSHV 2500
+
+/**
+ * Transformer limits (Aditya, 11.11.26): the largest transformer built in India is 17.6 MVA, an
+ * inverter-duty unit 33 / 4 x 0.66 kV, YNd11d11d11d11, with four separate LV windings of 4.4 MVA
+ * (HV-LV impedance 8 % on the winding base, LV-LV above 10 %). Each PCS gets its own LV winding,
+ * so a transformer serves at most 4 PCS and never exceeds 17.6 MVA.
+ */
+export const TRF_MAX_MVA = 17.6;
+export const TRF_LV_WINDINGS = 4;
+export const TRF_WINDING_MVA = 4.4;
+export const TRF_WINDING_Z = 8; // % HV-LV on the winding base
+
+/** PCS one transformer may serve: the user's limit, one per LV winding, and the 17.6 MVA cap. */
+export function unitCap(s: TrfSettings): number {
+  return Math.max(1, Math.min(s.maxUnits, TRF_LV_WINDINGS, Math.floor(TRF_MAX_MVA / (s.factor * UNIT_MW) + 1e-9)));
+}
 
 /** Split `n` feeders over the fewest transformers allowed, as evenly as possible. */
 export function splitFeeders(n: number, maxUnits: number): number[] {
@@ -52,10 +68,10 @@ export function groupFeeders(feeders: Feeder[], s: TrfSettings, angle: number): 
   if (!feeders.length) return [];
   const along = (f: Feeder) => rotatePoint(f.at, [0, 0], -angle);
   const sorted = [...feeders].sort((a, b) => along(a)[1] - along(b)[1] || along(a)[0] - along(b)[0]);
-  const capMw = s.maxUnits * UNIT_MW;
+  const capMw = unitCap(s) * UNIT_MW;
   const byCount = feeders.every((f) => Math.abs(f.mw - UNIT_MW) < 1e-6);
   const sizes = byCount
-    ? splitFeeders(sorted.length, s.maxUnits)
+    ? splitFeeders(sorted.length, unitCap(s))
     : splitFeeders(sorted.length, Math.max(1, Math.floor(capMw / Math.max(...sorted.map((f) => f.mw)))));
   const out: Feeder[][] = [];
   let k = 0;
@@ -144,9 +160,9 @@ export function stripGroups(feeders: Feeder[], s: TrfSettings, angle: number): F
   const rowIdx = [...new Set(feeders.map((f) => rowOf(loc.get(f.id)![1])))].sort((a, b) => a - b);
   const rows = rowIdx.length;
   const cols = new Set(feeders.map((f) => colOf(loc.get(f.id)![0]))).size;
-  const capMw = s.maxUnits * UNIT_MW;
+  const capMw = unitCap(s) * UNIT_MW;
   const unit = Math.max(...feeders.map((f) => f.mw));
-  const cap = Math.abs(unit - UNIT_MW) < 1e-6 ? s.maxUnits : Math.max(1, Math.floor(capMw / unit));
+  const cap = Math.abs(unit - UNIT_MW) < 1e-6 ? unitCap(s) : Math.max(1, Math.floor(capMw / unit));
   // rows split into at most two bands, so every section touches an outer edge (where its
   // transformer goes); each band is cut into strips of k columns, k as large as the cap allows
   // fewest sections (= transformers) wins; ties go to the larger section

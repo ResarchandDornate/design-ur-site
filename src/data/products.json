@@ -48,28 +48,6 @@
    "verify": true,
    "verify_note": "Cycle life differs between Ultima datasheets (8,000 / 10,000 / 12,000). Confirm which figure to quote."
   },
-  "aqua_4_269": {
-   "family": "Aqua",
-   "kind": "cabinet",
-   "label": "UnityESS Aqua 4 (269 kWh)",
-   "l": 1.1,
-   "w": 1.32,
-   "h": 2.56,
-   "plinth_h": 0.2,
-   "weight_t": 2.6,
-   "energy_mwh": 0.269,
-   "power_kw": 125,
-   "ac_v": 415,
-   "dc_v": "754-936 (832 nominal)",
-   "aux_kw_operating": 2.63,
-   "aux_kw_idle": 0.05,
-   "cooling": "Liquid cooled",
-   "cycles": 10000,
-   "rating": "IP54, C3-M",
-   "source": "UNITY FIRST MAIL DOCS/Aqua.pdf (24.09.26) p.2",
-   "verify": true,
-   "verify_note": "Aqua.pdf lists several dimension/weight columns without clear headers; 1100x1320x2560 mm / 2600 kg is mapped to the 269 kWh model."
-  },
   "aqua_4_261": {
    "family": "Aqua",
    "kind": "cabinet",

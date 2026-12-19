@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PATTERN_LABEL } from '../engine/layout/blocks';
 import type { PatternId } from '../engine/layout/types';
-import { UNIT_MW } from '../engine/layout/transformers';
+import { UNIT_MW, unitCap } from '../engine/layout/transformers';
 import { product } from '../data/catalog';
 import { generateLayouts, useChecks, useSettledItems } from '../store/derived';
 import { sectionSummaries } from '../engine/layout/sections';
@@ -10,6 +10,8 @@ import { ratingMix, sectionMix } from '../PlanApp';
 import { AUX_KW_PER_CONTAINER } from '../engine/layout/packer';
 import { openTab } from '../services/tabs';
 import { fmtArea, nf } from './format';
+import AquaLayout from './AquaLayout';
+import { isAqua4 } from '../engine/layout/aqua';
 
 export default function LayoutPanel() {
   const s = useProjectUI();
@@ -34,7 +36,7 @@ export default function LayoutPanel() {
 
   // Inputs (edited here or in the Inputs tab) re-run the layout and keep the chosen arrangement.
   const p = product(s.skuKey);
-  const inputsKey = JSON.stringify([s.skuKey, s.requiredMwh, s.powerMw, s.basis, s.coupling, s.groupSize, s.spacing, s.trf, s.rules]);
+  const inputsKey = JSON.stringify([s.skuKey, s.requiredMwh, s.powerMw, s.basis, s.coupling, s.groupSize, s.spacing, s.trf, s.rules, s.aquaTopo, s.connection]);
   const lastKey = useRef(inputsKey);
   useEffect(() => {
     if (lastKey.current === inputsKey) return;
@@ -48,7 +50,8 @@ export default function LayoutPanel() {
   const auxs = items.filter((i) => i.kind === 'aux_transformer');
   const secs = useMemo(() => sectionSummaries(items), [items]);
   const pcsN = items.filter((i) => i.kind === 'pcs').length;
-  const needsTrf = p.kind === 'container20' || (p.ac_v ?? 0) >= 690;
+  const aqua4 = isAqua4(p.key);
+  const needsTrf = !aqua4 && (p.kind === 'container20' || (p.ac_v ?? 0) >= 690);
 
   const gen = items.filter((i) => i.generated);
   const batteries = gen.filter((i) => i.kind === 'battery').length;
@@ -74,7 +77,8 @@ export default function LayoutPanel() {
         nearest the substation (the point of connection).
       </p>
 
-      {patterns.map((pat) => (
+      {aqua4 && <AquaLayout />}
+      {!aqua4 && patterns.map((pat) => (
         <div key={pat} className="patgroup">
           <b>{PATTERN_LABEL[pat]}</b>
           {pat.endsWith('-f2f') && <span className="badge rec">Recommended</span>}
@@ -97,7 +101,7 @@ export default function LayoutPanel() {
           </div>
         </div>
       ))}
-      {options.length > 0 && <p className="hint">Rows × units per row. Greyed splits do not fit in the plot.</p>}
+      {!aqua4 && options.length > 0 && <p className="hint">Rows × units per row. Greyed splits do not fit in the plot.</p>}
 
       {gen.length > 0 && (
         <>
@@ -127,7 +131,7 @@ export default function LayoutPanel() {
               <p>Step-up: {ratingMix(trfs.map((t) => `${t.mva} MVA`))}</p>
               {auxs.length > 0 && <p>Auxiliary: {ratingMix(auxs.map((t) => `${(t.serves?.length ?? 0) * AUX_KW_PER_CONTAINER} kW`))}</p>}
               <p className="hint">
-                Each step-up transformer is sized at {s.trf.factor} × the PCS power it collects (≤ {s.trf.maxUnits} PCS). Total PCS: {pcsN} × {UNIT_MW} MW ={' '}
+                Each step-up transformer is sized at {s.trf.factor} × the PCS power it collects (≤ {unitCap(s.trf)} PCS, one per LV winding). Total PCS: {pcsN} × {UNIT_MW} MW ={' '}
                 {(pcsN * UNIT_MW).toFixed(1)} MW.
               </p>
             </div>

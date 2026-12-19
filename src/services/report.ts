@@ -9,6 +9,8 @@
  *  5 Equipment and cables
  *  6 Energy flow (Sankey) at the MV point of connection
  *  7 CO2 balance, what comes next, contact
+ * Level 2 (31.10.26) adds, after the energy flow: an auxiliary consumption analysis over the year
+ * from the 10-year monthly temperatures (two pages), so its CO2 page becomes page 9.
  * No prices, no cable layout, no efficiencies printed (Aditya, 20.10.26).
  * Style (Aditya, 20.10.26 evening): C-suite reader, black and white, thin Chivo Light, no bold,
  * spaced small-caps labels, dotted rules, light chart palette; modelled on the MNRE executive debrief.
@@ -31,6 +33,8 @@ import { useProject } from '../store/project';
 import { captureViews } from './mapCapture';
 import { drawViews, type Drawing } from './modelRender';
 import { drawSankey } from './reportSankey';
+import { DUTY, MONTH_DAYS, auxNotes, auxYear, rateOf, thermalRgb } from '../engine/auxConsumption';
+import { FREQ, P0_CHOICES, PCS, RIDE_THROUGH, droopPower, frtResponse, gridScreen, plantOf, rideThroughSeconds, sMax } from '../engine/gridBehaviour';
 import { siteInfo, type SiteInfo } from './siteInfo';
 
 export const UNITYESS_CONTACT = { email: 'unity@ornatesolar.com', phone: '+91 98736 02232' };
@@ -75,6 +79,14 @@ export interface ReportProgress {
 }
 
 export async function downloadFreeReport(progress: ReportProgress = () => {}): Promise<string> {
+  return downloadReport(1, progress);
+}
+
+/** Level 1 (free), Level 2 (plus the auxiliary consumption analysis) or Level 3 (plus grid behaviour, 11.11.26). */
+export async function downloadReport(level: 1 | 2 | 3, progress: ReportProgress = () => {}): Promise<string> {
+  const L3 = level === 3;
+  const L2 = level >= 2; // Level 3 carries everything in Level 2
+  const co2Page = L3 ? 13 : L2 ? 9 : 7;
   const s = useProject.getState();
   const gen = s.items.filter((i) => i.generated);
   if (!s.origin || !gen.length || s.boundary.length < 3) throw new Error('Generate a layout first.');
@@ -241,7 +253,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     return y + h;
   };
   /** a drawing with a scale bar (and a north arrow on the plan); returns the bottom y */
-  const drawing = (d: Drawing | undefined, x: number, y: number, w: number, maxH: number, opts: { north?: boolean; barBelow?: boolean; frame?: boolean } = {}) => {
+  const drawing = (d: Drawing | undefined, x: number, y: number, w: number, maxH: number, opts: { north?: boolean; barBelow?: boolean; frame?: boolean; bar?: boolean } = {}) => {
     if (!d) return y;
     let h = w / d.aspect;
     let ww = w;
@@ -255,6 +267,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
       doc.setLineWidth(0.2);
       doc.rect(x, y, w, h);
     }
+    if (opts.bar === false) return y + h; // an isometric has no single scale
     const mPerMm = d.widthM / ww;
     const want = d.widthM / 5;
     const len = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].reduce((b, v) => (Math.abs(v - want) < Math.abs(b - want) ? v : b), 10);
@@ -332,7 +345,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
       c.width = img.naturalWidth;
       c.height = img.naturalHeight;
       const g = c.getContext('2d')!;
-      g.filter = 'grayscale(1) contrast(1.04)';
+      g.filter = 'grayscale(1) contrast(1.12)';
       g.drawImage(img, 0, 0);
       return c.toDataURL('image/jpeg', 0.85);
     } catch {
@@ -350,7 +363,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     doc.addImage(logo.data, 'PNG', W - M - lw, 12, lw, lh);
     font(7, false, INK);
     doc.text(today(), M, 17);
-    kicker('UnitySYST  ·  BESS site report', M, 36);
+    kicker(`UnitySYST  ·  BESS site report${L2 ? `  ·  Level ${level}` : ''}`, M, 36);
     font(30, false, TEAL);
     const headline = doc.splitTextToSize(`${nf(nameplate, 0)} MWh of battery storage for ${site}*`, CW * 0.86) as string[];
     doc.text(headline, M, 50, { lineHeightFactor: 1.12 });
@@ -369,7 +382,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     );
     y += 6;
     y = views.iso
-      ? drawing(views.iso, M, y, CW, H - 14 - 30 - y - 10, { frame: false })
+      ? drawing(views.iso, M, y, CW, H - 14 - 30 - y - 10, { frame: false, bar: false })
       : image(shots.hero, shots.heroAspect, M, y, CW, H - 14 - 30 - y - 10, '3D view not available in this browser');
     // liability note (Aditya, 21.10.26), keyed to the asterisk on the headline
     font(7.5, false, INK);
@@ -397,13 +410,14 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
       ['Longitude', `${Math.abs(centre[0]).toFixed(4)} ${centre[0] >= 0 ? 'E' : 'W'}`],
       ['Altitude', info.elevationM !== null ? `${nf(info.elevationM)} m` : 'n/a'],
       ['Time zone', cl?.utcOffsetH !== null && cl?.utcOffsetH !== undefined ? `UTC${cl.utcOffsetH >= 0 ? '+' : ''}${cl.utcOffsetH}` : 'n/a'],
-      ['Climate year', cl ? `${cl.year} (ERA5)` : 'n/a'],
+      ['Coldest night', cl ? `${Math.min(...cl.monthly.min.filter(Number.isFinite)).toFixed(1)} °C` : 'n/a'],
     ], M + cw + 4, y, cw - 2, 22);
     column('Site', [
       ['Location', info.address ? info.address.split(',').slice(0, 3).join(',') : 'n/a'],
       ['Plot area', `${nf(plotM2)} m²`],
       ['', `${nf(plotM2 / 4046.86, 2)} acres`],
       ['Mean temp.', cl ? `${cl.meanC.toFixed(1)} °C` : 'n/a'],
+      ['Hottest day', cl ? `${cl.recordMaxC.toFixed(1)} °C` : 'n/a'],
     ], M + 2 * (cw + 4), y, cw - 2, 18);
 
     y = box('System summary', 84, 34);
@@ -442,13 +456,27 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
       ['Site and plot: areas, nearby features, satellite view, monthly temperatures', 4],
       ['Equipment and cables', 5],
       ['Energy flow at the MV point of connection', 6],
-      ['CO₂ emission balance', 7],
-      ['What comes next and how to reach us', 7],
+      ...(L2
+        ? ([
+            ['Auxiliary consumption over the year, month by month', 7],
+            ['Auxiliary consumption: where it goes and site notes', 8],
+          ] as [string, number][])
+        : []),
+      ...(L3
+        ? ([
+            ['Grid behaviour: voltage ride-through', 9],
+            ['Grid behaviour: frequency response', 10],
+            ['Grid behaviour: P–Q capability', 11],
+            ['Grid screening at the point of connection', 12],
+          ] as [string, number][])
+        : []),
+      ['CO₂ emission balance', co2Page],
+      ['What comes next and how to reach us', co2Page],
     ];
     toc.forEach(([t, n], i) => {
-      const ty = y + 2 + i * 7;
+      const ty = y + 2 + i * (toc.length > 9 ? 5.6 : 7);
       font(8.5, false, GREY);
-      doc.text(`0${i + 1}`, M, ty);
+      doc.text(String(i + 1).padStart(2, '0'), M, ty);
       font(8.5, false, INK);
       doc.text(t, M + 10, ty);
       doc.text(String(n), W - M, ty, { align: 'right' });
@@ -487,8 +515,8 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     for (const [k, n] of byMva) list.push([`Step-up transformer, ${k}`, n, 'oil-filled, outdoor']);
     for (const [k, n] of byAux) list.push([`Auxiliary transformer, ${k}`, n, 'one per section']);
     const others = new Map<string, number>();
-    for (const i of s.items) if (['mcr', 'building', 'substation', 'rmu', 'lt_panel', 'firewall'].includes(i.kind)) others.set(i.kind, (others.get(i.kind) ?? 0) + 1);
-    const NAMES: Record<string, string> = { mcr: 'Main control room', building: 'Building', substation: 'Substation', rmu: 'Ring main unit', lt_panel: 'LT panel', firewall: 'Fire wall' };
+    for (const i of s.items) if (['mcr', 'building', 'substation', 'rmu', 'lt_panel', 'ems_panel', 'firewall'].includes(i.kind)) others.set(i.kind, (others.get(i.kind) ?? 0) + 1);
+    const NAMES: Record<string, string> = { mcr: 'Main control room', building: 'Building', substation: 'Substation', rmu: 'Ring main unit', lt_panel: 'LT panel', ems_panel: 'Master EMS panel', firewall: 'Fire wall' };
     for (const [k, n] of others) list.push([NAMES[k] ?? k, n, '']);
     kicker('Item', M, y);
     kicker('Qty', M + 104, y);
@@ -524,25 +552,25 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     y = h2('On or near the plot', y + 6);
     font(8, false, INK);
     if (info.obstructions === null) {
-      doc.text('OpenStreetMap could not be reached. Check the plot for trees, roads, water and power lines during the site survey.', M, y + 1);
+      doc.text('Check the plot for trees, roads, water and power lines during the site survey.', M, y + 1);
       y += 6;
     } else if (!info.obstructions.length) {
-      doc.text('Nothing is mapped on or within 30 m of the plot in OpenStreetMap. Confirm with a site survey.', M, y + 1);
+      doc.text('Nothing found on or within 30 m of the plot. Confirm with a site survey.', M, y + 1);
       y += 6;
     } else {
-      doc.text('Mapped in OpenStreetMap on or within 30 m of the plot. Check each one during the site survey:', M, y + 1);
-      y = rows(info.obstructions.map((o) => [o.kind, `${o.count} mapped${o.names.length ? ` (${o.names.join(', ')})` : ''}`] as [string, string]), y + 4);
+      doc.text('Found on or within 30 m of the plot. Check each one during the site survey:', M, y + 1);
+      y = rows(info.obstructions.map((o) => [o.kind, `${o.count} found${o.names.length ? ` (${o.names.join(', ')})` : ''}`] as [string, string]), y + 4);
     }
     y = h2('Satellite view', y + 4);
     y = image(shots.plan, shots.planAspect, M, y, CW, 88, 'Satellite view not available in this browser');
-    y = h2(`Monthly temperatures${cl ? `, ${cl.year}` : ''}`, y + 8);
+    y = h2(`Monthly temperatures${cl ? `, ${cl.fromYear}–${cl.toYear} average` : ''}`, y + 8);
     if (cl) {
-      // bars: monthly mean; whiskers: mean daily max / min
+      // bars: monthly mean; whiskers: mean daily max / min; dot: hottest day recorded
       const ch = 44;
       const x0 = M + 10;
       const cw = CW - 12;
       const lo = Math.floor(Math.min(0, ...cl.monthly.min.filter(Number.isFinite)) / 10) * 10;
-      const hi = Math.ceil(Math.max(...cl.monthly.max.filter(Number.isFinite)) / 10) * 10;
+      const hi = Math.ceil(Math.max(...cl.monthly.record.filter(Number.isFinite), ...cl.monthly.max.filter(Number.isFinite)) / 10) * 10;
       const ty = (v: number) => y + ch - ((v - lo) / (hi - lo)) * ch;
       font(6.5, false, INK);
       for (let v = lo; v <= hi; v += 10) {
@@ -568,13 +596,27 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
         doc.line(bx + bw * 0.28, ty(mx), bx + bw * 0.28, ty(mn));
         doc.line(bx + bw * 0.14, ty(mx), bx + bw * 0.42, ty(mx));
         doc.line(bx + bw * 0.14, ty(mn), bx + bw * 0.42, ty(mn));
+        const rec = cl.monthly.record[i]!;
+        if (Number.isFinite(rec)) {
+          doc.setFillColor(...GREY);
+          doc.circle(bx + bw * 0.28, ty(rec), 0.55, 'F');
+        }
         font(6.5, false, INK);
         doc.text(MONTHS[i]!, bx + bw * 0.28, y + ch + 4, { align: 'center' });
+        // label the average daily high: it is the figure that matters for container cooling
         font(5.8, false, INK);
-        doc.text(m.toFixed(1), bx + bw * 0.28, ty(mx) - 1.2, { align: 'center' });
+        doc.text(mx.toFixed(1), bx + bw * 0.28, ty(mx) - 1.2, { align: 'center' });
       });
       font(6.8, false, GREY);
-      doc.text(`Bars: monthly mean; whiskers: average daily maximum and minimum. Year mean ${cl.meanC.toFixed(1)} °C. Source: Open-Meteo (ERA5 reanalysis).`, M, y + ch + 9);
+      doc.text(
+        doc.splitTextToSize(
+          `Averaged over ${cl.toYear - cl.fromYear + 1} years (${cl.fromYear}–${cl.toYear}). Bars: monthly mean; whiskers: average daily maximum (labelled) and minimum; dots: hottest day recorded in the month. ` +
+            `Mean ${cl.meanC.toFixed(1)} °C; hottest day ${cl.recordMaxC.toFixed(1)} °C.`,
+          CW,
+        ),
+        M,
+        y + ch + 9,
+      );
     } else {
       font(8, false, INK);
       doc.text('Climate data not available.', M, y + 2);
@@ -616,15 +658,12 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     rule(y - 3, M, W - M, true);
     const y2L = column('Step-up transformers', [
       ['Quantity', trfs.length ? `${trfs.length}` : 'none (LT connection)'],
-      ...(trfs.length ? [['Ratings', mix(byMva)] as [string, string], ['Voltage', `${(P.ac_v ?? 690) / 1000} kV to MV (11 / 33 kV)`] as [string, string], ['Sizing', `${s.trf.factor} x the PCS power served`] as [string, string], ['Per section', 'one'] as [string, string]] : []),
+      ...(trfs.length ? [['Ratings', mix(byMva)] as [string, string], ['Voltage', `${(P.ac_v ?? 690) / 1000} kV to MV (11 / 33 kV)`] as [string, string], ['Sizing', `${s.trf.factor} x the PCS power served`] as [string, string], ['LV windings', 'one per PCS, up to 4'] as [string, string], ['Per section', 'one'] as [string, string]] : []),
     ], M, y, half - 4, 28);
     const y2R = column('Auxiliary transformers', [
       ['Quantity', auxs.length ? `${auxs.length}` : 'not required'],
-      ...(auxs.length ? [['Ratings', mix(byAux)] as [string, string], ['Basis', `${AUX_KW_PER_CONTAINER} kW per container`] as [string, string], ['Fed from', 'the section transformer'] as [string, string], ['Per section', 'one'] as [string, string]] : []),
+      ...(auxs.length ? [['Ratings', mix(byAux)] as [string, string], ['Fed from', 'the section transformer'] as [string, string], ['Per section', 'one'] as [string, string]] : []),
     ], M + 8 + half, y, half - 4, 26);
-    font(6.4, false, GREY);
-    const src = [p.source, pcs.length ? P.source : null].filter(Boolean).join('; ');
-    doc.text(doc.splitTextToSize(`Specifications from UnityESS datasheets: ${src}.`, CW) as string[], M, Math.max(y2L, y2R) + 2);
     const eqBottom = Math.max(y2L, y2R) + 6;
     box('Equipment', eqTop, eqBottom - eqTop);
 
@@ -692,9 +731,531 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     }
   }
 
-  // ===== 7. CO2 balance + next + contact
+
+  /** Level 2: auxiliary consumption analysis, two pages from `first` (31.10.26). */
+  function auxPages(first: number) {
+    const cl = info.climate;
+    doc.addPage();
+    header(first);
+    let y = h2('Auxiliary consumption over the year', 33);
+    if (!isUltima || !cl) {
+      font(8.5, false, INK);
+      doc.text(
+        doc.splitTextToSize(
+          !isUltima
+            ? 'The auxiliary consumption data in this analysis is for the UnityESS Ultima 20-ft container. For cabinet systems, the UnityESS team will share the figures with the detailed design.'
+            : 'The climate data for this site could not be reached when the report was made, so the auxiliary analysis could not be run. Generate the report again in a few minutes.',
+          CW,
+        ) as string[],
+        M,
+        y,
+      );
+      doc.addPage();
+      header(first + 1);
+      return;
+    }
+    const rate = rateOf(s.coupling);
+    const d = DUTY[rate];
+    const a = auxYear(rate, cl.monthly.mean, bats.length);
+    const storedYear = unitKwh * 365;
+    font(8.5, false, INK);
+    const intro = doc.splitTextToSize(
+      `What the battery containers draw for their own systems (liquid cooling, HVAC, lighting, controls and fire safety) over a typical year at this site. Each month uses the site's mean ambient temperature over ${cl.toYear - cl.fromYear + 1} years (${cl.fromYear}–${cl.toYear}). Operation at ${rate}, 1 cycle a day: ${d.charge} h charging, ${d.discharge} h discharging and ${d.idle} h ${rate === '0.5C' ? 'idle' : 'on standby'}.`,
+      CW,
+    ) as string[];
+    doc.text(intro, M, y);
+    y += intro.length * 4 + 4;
+    y = tiles(
+      [
+        [`${nf(a.systemKwhYear / 1000, 0)} MWh`, 'a year for the whole system', `${bats.length} x ${p.label.replace('UnityESS ', '')}`],
+        [`${nf(a.blockKwhYear / 1000, 1)} MWh`, 'a year per container', `${nf(a.blockKwhYear / 365, 0)} kWh on an average day`],
+        [`${nf((a.blockKwhYear / storedYear) * 100, 1)}%`, 'of the energy stored in a year', 'at 1 full cycle a day'],
+      ],
+      y,
+    );
+
+    // monthly bars (whole system, MWh) in a light thermal palette, temperature dots on the right axis
+    y = h2('Average per day, month by month: whole system', y + 9);
+    const ch = 46;
+    const x0 = M + 10;
+    const cw = CW - 22;
+    const vals = a.months.map((m) => (m.kwhDay * a.blocks) / 1000); // MWh a day: months of different length compare fairly
+    const top = Math.max(...vals) * 1.18;
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((v) => top / v <= 6) ?? 10000;
+    const yMax = Math.ceil(top / step) * step;
+    const by = (v: number) => y + ch - (v / yMax) * ch;
+    const tMin = Math.floor(Math.min(0, ...a.months.map((m) => m.tempC)) / 10) * 10;
+    const tMax = Math.max(50, Math.ceil(Math.max(...a.months.map((m) => m.tempC)) / 10) * 10);
+    const ty = (t: number) => y + ch - ((t - tMin) / (tMax - tMin)) * ch;
+    font(6.5, false, INK);
+    for (let v = 0; v <= yMax + 1e-9; v += step) {
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.15);
+      doc.line(x0, by(v), x0 + cw, by(v));
+      doc.text(nf(v), x0 - 2, by(v) + 1, { align: 'right' });
+    }
+    for (let t = tMin; t <= tMax; t += 10) {
+      font(6.5, false, GREY);
+      doc.text(`${t}°`, x0 + cw + 2, ty(t) + 1);
+    }
+    font(6.5, false, INK);
+    doc.text('MWh / day', x0 - 2, y - 2, { align: 'right' });
+    font(6.5, false, GREY);
+    doc.text('°C', x0 + cw + 2, y - 2);
+    const bw = cw / 12;
+    const light = (t: number): RGB => thermalRgb(t).map((c) => Math.round(c + (255 - c) * 0.45)) as RGB;
+    const pts: [number, number][] = [];
+    a.months.forEach((m, i) => {
+      const bx = x0 + i * bw + bw * 0.18;
+      doc.setFillColor(...light(m.tempC));
+      doc.rect(bx, by(vals[i]!), bw * 0.64, by(0) - by(vals[i]!), 'F');
+      font(5.8, false, INK);
+      doc.text(nf(vals[i]!, vals[i]! < 10 ? 2 : 1), bx + bw * 0.32, by(vals[i]!) - 1.2, { align: 'center' });
+      font(6.5, false, INK);
+      doc.text(MONTHS[i]!, bx + bw * 0.32, y + ch + 4, { align: 'center' });
+      pts.push([bx + bw * 0.32, ty(m.tempC)]);
+    });
+    doc.setDrawColor(...GREY);
+    doc.setLineWidth(0.25);
+    for (let k = 1; k < pts.length; k++) doc.line(pts[k - 1]![0], pts[k - 1]![1], pts[k]![0], pts[k]![1]);
+    doc.setFillColor(...INK);
+    for (const [px, py] of pts) doc.circle(px, py, 0.6, 'F');
+    font(6.6, false, GREY);
+    doc.text('Bars: average auxiliary energy of the whole system per day in the month, shaded from blue (cool) to red (hot). Line: mean ambient temperature.', M, y + ch + 9);
+    y += ch + 16;
+
+    // the month table: one container and the whole system
+    const cols: [string, number, 'left' | 'right'][] = [
+      ['Month', M, 'left'],
+      ['Ambient', M + 30, 'right'],
+      [rate === '0.5C' ? 'Operating kW' : 'Charge / discharge kW', M + 66, 'right'],
+      [rate === '0.5C' ? 'Idle kW' : 'Standby kW', M + 86, 'right'],
+      ['kWh a day', M + 110, 'right'],
+      ['Container, month', M + 142, 'right'],
+      ['System, month', W - M, 'right'],
+    ];
+    font(7, true, INK);
+    cols.forEach(([t, x, al]) => doc.text(t, x, y, { align: al }));
+    y += 2;
+    rule(y);
+    const row = (cells: string[], strong = false) => {
+      y += 4.3;
+      cells.forEach((c, k) => {
+        font(7.8, strong, k === 0 && !strong ? GREY : INK);
+        doc.text(c, cols[k]![1], y, { align: cols[k]![2] });
+      });
+      y += 1.4;
+      rule(y, M, W - M, true);
+    };
+    for (const m of a.months)
+      row([
+        MONTHS[m.month]!,
+        `${m.tempC.toFixed(1)} °C`,
+        rate === '0.5C' ? nf(m.kwCharge, 1) : `${nf(m.kwCharge, 1)} / ${nf(m.kwDischarge, 1)}`,
+        nf(m.kwIdle, 2),
+        nf(m.kwhDay, 0),
+        `${nf(m.kwhMonth / 1000, 2)} MWh`,
+        `${nf((m.kwhMonth * a.blocks) / 1000, 1)} MWh`,
+      ]);
+    row(['Year', `${cl.meanC.toFixed(1)} °C`, '', '', nf(a.blockKwhYear / 365, 0), `${nf(a.blockKwhYear / 1000, 1)} MWh`, `${nf(a.systemKwhYear / 1000, 0)} MWh`], true);
+    font(6.6, false, GREY);
+    doc.text(`kW figures are per container at the month's mean temperature. Container, month = one container; System = all ${bats.length}.`, M, y + 4);
+
+    // ----- second page: where it goes and site notes
+    doc.addPage();
+    header(first + 1);
+    y = h2('Where the auxiliary energy goes', 33);
+    const bar = (parts: [string, number][], yy: number) => {
+      const total = parts.reduce((t, [, v]) => t + v, 0);
+      const shades: RGB[] = [[150, 186, 222], [244, 222, 210], [214, 214, 211], [238, 196, 172], [196, 214, 200], [230, 230, 228]];
+      let x = M;
+      parts.forEach(([, v], k) => {
+        const w = (v / total) * CW;
+        doc.setFillColor(...shades[k % shades.length]!);
+        doc.rect(x, yy, w, 7, 'F');
+        x += w;
+      });
+      yy += 11;
+      parts.forEach(([name, v], k) => {
+        const cx = M + (k % 3) * (CW / 3);
+        const cy = yy + Math.floor(k / 3) * 9;
+        doc.setFillColor(...shades[k % shades.length]!);
+        doc.rect(cx, cy - 2.6, 3, 3, 'F');
+        font(7.6, false, INK);
+        doc.text(name, cx + 5, cy);
+        font(6.8, false, GREY);
+        doc.text(`${nf(v / 1000, 1)} MWh a year · ${nf((v / total) * 100, v / total < 0.01 ? 2 : 1)}%`, cx + 5, cy + 3.6);
+      });
+      return yy + Math.ceil(parts.length / 3) * 9 + 2;
+    };
+    font(8.5, false, INK);
+    if (a.components) {
+      doc.text('By component, one container over the year:', M, y);
+      const parts = Object.entries(a.components).sort((x, z) => z[1] - x[1]) as [string, number][];
+      y = bar(parts, y + 3);
+    } else {
+      doc.text('By operating state, one container over the year:', M, y);
+      const chg = a.months.reduce((t, m) => t + m.kwCharge * d.charge * MONTH_DAYS[m.month]!, 0);
+      const dis = a.months.reduce((t, m) => t + m.kwDischarge * d.discharge * MONTH_DAYS[m.month]!, 0);
+      y = bar([['Charging', chg], ['Discharging', dis], ['Standby', a.idleKwhYear]], y + 3);
+    }
+    font(8.5, false, INK);
+    doc.text(`By operating state: ${nf(d.charge + d.discharge)} h of operation take ${nf((a.operatingKwhYear / a.blockKwhYear) * 100, 0)}% of the year's auxiliary energy; the other ${d.idle} h take ${nf((a.idleKwhYear / a.blockKwhYear) * 100, 0)}%.`, M, y + 1);
+    y += 9;
+
+    y = h2('Site notes', y + 4);
+    for (const n of auxNotes(a, info.elevationM, cl.monthly.max, cl.monthly.min)) {
+      font(8.3, false, INK);
+      const ll = doc.splitTextToSize(n, CW - 6) as string[];
+      doc.text('·', M + 1, y);
+      doc.text(ll, M + 5, y, { lineHeightFactor: 1.3 });
+      y += ll.length * 4.3 + 2;
+    }
+  }
+
+  /** Level 3: grid behaviour of the Unity-approved PCS and a grid screening, four pages from `first` (11.11.26). */
+  function gridPages(first: number) {
+    const plant = plantOf(s.items as { kind: string; id: string; mva?: number; serves?: string[] }[]);
+    const n = plant.pcsCount;
+    const mva = n * PCS.mva;
+    const hline = (x0: number, x1: number, y: number, dash = false, c: RGB = LINE, w = 0.15) => {
+      doc.setDrawColor(...c);
+      doc.setLineWidth(w);
+      if (dash) doc.setLineDashPattern([0.8, 0.8], 0);
+      doc.line(x0, y, x1, y);
+      if (dash) doc.setLineDashPattern([], 0);
+    };
+    const path = (pts: [number, number][], c: RGB, w = 0.45, dash = false) => {
+      doc.setDrawColor(...c);
+      doc.setLineWidth(w);
+      if (dash) doc.setLineDashPattern([1.2, 1], 0);
+      for (let k = 1; k < pts.length; k++) doc.line(pts[k - 1]![0], pts[k - 1]![1], pts[k]![0], pts[k]![1]);
+      if (dash) doc.setLineDashPattern([], 0);
+    };
+    const para = (t: string, y: number, size = 8.5) => {
+      font(size, false, INK);
+      const ll = doc.splitTextToSize(t, CW) as string[];
+      doc.text(ll, M, y, { lineHeightFactor: 1.3 });
+      return y + ll.length * size * 0.46 + 3;
+    };
+    const table = (cols: [string, number, 'left' | 'right'][], body: string[][], y: number, strongLast = false) => {
+      font(7, true, INK);
+      cols.forEach(([t, x, al]) => doc.text(t, x, y, { align: al }));
+      y += 2;
+      rule(y);
+      body.forEach((cells, r) => {
+        y += 4.3;
+        cells.forEach((c, k) => {
+          const strong = strongLast && r === body.length - 1;
+          font(7.8, strong, k === 0 && !strong ? GREY : INK);
+          doc.text(c, cols[k]![1], y, { align: cols[k]![2] });
+        });
+        y += 1.4;
+        rule(y, M, W - M, true);
+      });
+      return y;
+    };
+    const BLUE: RGB = [120, 170, 214];
+    const ORANGE: RGB = [226, 150, 96];
+    const BAND: RGB = [226, 238, 246];
+
+    // ---- page 1: voltage ride-through
+    doc.addPage();
+    header(first);
+    let y = h2('Grid behaviour: voltage ride-through', 33);
+    y = para(
+      `The plant's ${n} Unity-approved PCS (${nf(mva, 1)} MW) stay connected through voltage dips and swells on the grid and support it while they last. During a dip each PCS injects reactive current in proportion to the depth of the dip and keeps part of its active current; during a swell it absorbs reactive current and holds its active power. When the voltage recovers it returns to its set point. This behaviour has been verified by field tests at 15, 50 and 85% dips and 110, 120 and 130% swells, charging and discharging.`,
+      y,
+    );
+    // envelope chart: voltage against time (log), band = stays connected
+    {
+      const x0 = M + 12;
+      const cw = CW - 14;
+      const ch = 64;
+      const tx = (t: number) => x0 + ((Math.log10(t) + 2) / 3.3) * cw;
+      const vy = (v: number) => y + 4 + ((1.4 - v) / 1.4) * ch;
+      const T = [0.01, 0.5, 1, 1.65, 3, 10, 20];
+      const lo = (t: number) => (t <= 1.65 ? 0.15 : t <= 3 ? 0.5 : t <= 10 ? 0.85 : 0.9);
+      const hi = (t: number) => (t <= 0.5 ? 1.3 : t <= 1 ? 1.25 : t <= 10 ? 1.2 : 1.1);
+      doc.setFillColor(...BAND);
+      for (let k = 0; k < T.length - 1; k++) {
+        const m = (T[k]! + T[k + 1]!) / 2;
+        doc.rect(tx(T[k]!), vy(hi(m)), tx(T[k + 1]!) - tx(T[k]!), vy(lo(m)) - vy(hi(m)), 'F');
+      }
+      for (const v of [0, 0.15, 0.5, 0.85, 1, 1.1, 1.2, 1.3]) {
+        hline(x0, x0 + cw, vy(v), false, v === 1 ? GREY : LINE);
+        font(6.5, false, INK);
+        doc.text(`${nf(v * 100)}%`, x0 - 2, vy(v) + 1, { align: 'right' });
+      }
+      const step = (fn: (t: number) => number) => {
+        const pts: [number, number][] = [];
+        for (let k = 0; k < T.length - 1; k++) {
+          const v = fn((T[k]! + T[k + 1]!) / 2);
+          pts.push([tx(T[k]!), vy(v)], [tx(T[k + 1]!), vy(v)]);
+        }
+        return pts;
+      };
+      path(step(hi), TEAL, 0.45);
+      path(step(lo), TEAL, 0.45);
+      for (const p of RIDE_THROUGH.testProfile) {
+        doc.setFillColor(...WHITE);
+        doc.setDrawColor(...TEAL);
+        doc.setLineWidth(0.35);
+        doc.circle(tx(p.t), vy(p.v), 0.9, 'FD');
+      }
+      font(6.5, false, INK);
+      for (const t of [0.01, 0.1, 0.5, 1, 3, 10]) doc.text(String(t), tx(t), vy(0) + 4, { align: 'center' });
+      font(6.6, false, GREY);
+      doc.text('Seconds after the event starts. Shaded: the voltage the plant rides through, and for how long. Circles: field-tested dips.', M, vy(0) + 9);
+      y = vy(0) + 16;
+    }
+    y = h2('Response of the whole plant during an event', y);
+    const evs = [0.15, 0.5, 0.85, 1.1, 1.2, 1.3];
+    const resp = (p0: number, u: number) => frtResponse(p0, u);
+    const pq = (r: ReturnType<typeof frtResponse>) => `${nf(r.p * mva, 1)} MW / ${r.q >= 0 ? '+' : '-'}${nf(Math.abs(r.q * mva), 1)} MVAr`;
+    y = table(
+      [
+        ['Voltage during the event', M, 'left'],
+        ['Stays connected', M + 64, 'right'],
+        ['Discharging at full power', M + 118, 'right'],
+        ['Charging at full power', W - M, 'right'],
+      ],
+      evs.map((u) => {
+        const t = rideThroughSeconds(u);
+        return [`${nf(u * 100)}% (${u < 1 ? 'dip' : 'swell'})`, t === Infinity ? 'continuously' : `${nf(t, 2)} s`, pq(resp(1, u)), pq(resp(-1, u))];
+      }),
+      y,
+    );
+    font(6.6, false, GREY);
+    doc.text(`Before the event: ${nf(mva, 1)} MW discharging or charging. Reactive power: + supplied to lift the voltage, - absorbed to pull it down.`, M, y + 4);
+    y += 12;
+    // current against voltage, per PCS
+    {
+      y = h2('Current during the event, per PCS', y);
+      const x0 = M + 12;
+      const cw = CW - 14;
+      const ch = 42;
+      const ux = (v: number) => x0 + ((v - 0.1) / 1.25) * cw;
+      const iy = (i: number) => y + 2 + ((1.3 - i) / 2.6) * ch;
+      doc.setFillColor(...PALE);
+      doc.rect(ux(PCS.lvrtIn), iy(1.3), ux(PCS.hvrtIn) - ux(PCS.lvrtIn), ch, 'F');
+      for (const v of [-1.2, -0.6, 0, 0.6, 1.2]) {
+        hline(x0, x0 + cw, iy(v), false, v === 0 ? GREY : LINE);
+        font(6.5, false, INK);
+        doc.text(nf(v, 1), x0 - 2, iy(v) + 1, { align: 'right' });
+      }
+      const vs = Array.from({ length: 126 }, (_, k) => 0.1 + k * 0.01);
+      path(vs.map((v) => [ux(v), iy(resp(1, v).iq)]), BLUE, 0.6);
+      path(vs.map((v) => [ux(v), iy(resp(1, v).ip)]), ORANGE, 0.6);
+      path(vs.map((v) => [ux(v), iy(resp(-1, v).ip)]), ORANGE, 0.45, true);
+      font(6.5, false, INK);
+      for (const v of [0.2, 0.4, 0.6, 0.8, 1, 1.2]) doc.text(`${nf(v * 100)}%`, ux(v), iy(-1.3) + 4, { align: 'center' });
+      font(6.6, false, GREY);
+      doc.text(doc.splitTextToSize('Voltage during the event. Blue: reactive current (+ supplies). Orange: active current when discharging (solid) and charging (dashed). Per unit of rated current; shaded: normal range.', CW) as string[], M, iy(-1.3) + 9);
+    }
+
+    // ---- page 2: frequency response
+    doc.addPage();
+    header(first + 1);
+    y = h2('Grid behaviour: frequency response', 33);
+    y = para(
+      `The plant helps hold the grid frequency. Above ${FREQ.overStart} Hz it cuts its output, or charges harder, on a ${FREQ.overDroop * 100}% droop: a full swing of ${nf(mva, 1)} MW over ${nf(FREQ.nominal * FREQ.overDroop, 1)} Hz. Below ${FREQ.underStart} Hz it raises its output, or charges less, on a ${FREQ.underDroop * 100}% droop: ${nf(mva, 1)} MW over ${nf(FREQ.nominal * FREQ.underDroop, 1)} Hz. Between the two it holds its set point. It runs at full power from ${PCS.fCont[0]} to ${PCS.fCont[1]} Hz and disconnects only below ${FREQ.tripLow} Hz or above ${FREQ.tripHigh} Hz, after ${FREQ.tripS * 1000} ms.`,
+      y,
+    );
+    {
+      const x0 = M + 12;
+      const cw = CW - 14;
+      const ch = 78;
+      const fx = (v: number) => x0 + ((v - 47) / 6) * cw;
+      const py = (p: number) => y + 4 + ((1.15 - p) / 2.3) * ch;
+      doc.setFillColor(...PALE);
+      doc.rect(fx(FREQ.underStart), py(1.15), fx(FREQ.overStart) - fx(FREQ.underStart), ch, 'F');
+      doc.setFillColor(250, 232, 226);
+      doc.rect(x0, py(1.15), fx(FREQ.tripLow) - x0, ch, 'F');
+      doc.rect(fx(FREQ.tripHigh), py(1.15), x0 + cw - fx(FREQ.tripHigh), ch, 'F');
+      for (const v of [-1, -0.5, 0, 0.5, 1]) {
+        hline(x0, x0 + cw, py(v), false, v === 0 ? GREY : LINE);
+        font(6.5, false, INK);
+        doc.text(nf(v * mva, 0), x0 - 2, py(v) + 1, { align: 'right' });
+      }
+      doc.text('MW', x0 - 2, py(1.15) - 2, { align: 'right' });
+      const fs = Array.from({ length: 601 }, (_, k) => 47 + k * 0.01).filter((v) => v >= FREQ.tripLow && v <= FREQ.tripHigh);
+      for (const [, p0] of P0_CHOICES) path(fs.map((f) => [fx(f), py(droopPower(f, p0))]), p0 === 0 ? TEAL : GREY, p0 === 0 ? 0.6 : 0.35);
+      font(6.5, false, INK);
+      for (const f of [47, 47.5, 48, 49, 50, 51, 52, 53]) doc.text(String(f), fx(f), py(-1.15) + 4, { align: 'center' });
+      font(6.6, false, GREY);
+      doc.text(
+        doc.splitTextToSize('Grid frequency, Hz. One line for each starting point: charging at 100% and 50%, idle (dark), discharging at 50% and 100%. Shaded centre: no response. Shaded edges: the plant disconnects. Positive is discharging.', CW) as string[],
+        M,
+        py(-1.15) + 9,
+      );
+      y = py(-1.15) + 20;
+    }
+    y = h2('Response of the whole plant', y);
+    const fsTab = [47.5, 49, 49.5, 49.9, 50, 50.05, 50.5, 51, 52];
+    y = table(
+      [
+        ['Grid frequency', M, 'left'],
+        ['From idle', M + 70, 'right'],
+        ['From 50% discharging', M + 124, 'right'],
+        ['From 50% charging', W - M, 'right'],
+      ],
+      fsTab.map((f) => [`${nf(f, 2)} Hz`, `${nf(droopPower(f, 0) * mva, 1)} MW`, `${nf(droopPower(f, 0.5) * mva, 1)} MW`, `${nf(droopPower(f, -0.5) * mva, 1)} MW`]),
+      y,
+    );
+    y += 8;
+    y = rows([
+      ['Response starts', `above ${FREQ.overStart} Hz and below ${FREQ.underStart} Hz`],
+      ['Droop', `${FREQ.overDroop * 100}% over-frequency, ${FREQ.underDroop * 100}% under-frequency`],
+      ['Full power', `${PCS.fCont[0]} to ${PCS.fCont[1]} Hz`],
+      ['Disconnects', `below ${FREQ.tripLow} Hz or above ${FREQ.tripHigh} Hz, after ${FREQ.tripS * 1000} ms`],
+      ['Settings', 'adjustable to the grid operator’s requirement at commissioning'],
+    ], y, M, CW, 50);
+
+    // ---- page 3: P–Q capability
+    doc.addPage();
+    header(first + 2);
+    y = h2('Grid behaviour: P–Q capability', 33);
+    y = para(
+      `Each PCS can supply or absorb reactive power anywhere inside its circle, at any power factor from -1 to +1: up to ${nf(PCS.maxMva, 2)} MVA below 45 °C and ${nf(PCS.mva, 2)} MVA at 50 °C. Below nominal voltage the circle shrinks with the voltage, as the current limit holds. The chart shows the whole plant (${n} PCS) at the PCS terminals; the same circle applies when charging.`,
+      y,
+    );
+    {
+      const smax = n * PCS.maxMva * 1.08;
+      const r = Math.min(CW / 2 - 14, 74);
+      const k = r / smax;
+      const cx = W / 2;
+      const cy = y + 6 + r;
+      for (const t of [0.25, 0.5, 0.75, 1].map((x) => x * n * PCS.maxMva)) {
+        hline(cx - t * k, cx + t * k, cy - t * k, false, LINE);
+        font(6.3, false, INK);
+        doc.text(nf(t, 0), cx - smax * k - 2, cy - t * k + 1, { align: 'right' });
+        doc.text(nf(t, 0), cx + t * k, cy + 4, { align: 'center' });
+        doc.text(`-${nf(t, 0)}`, cx - t * k, cy + 4, { align: 'center' });
+      }
+      hline(cx - smax * k, cx + smax * k, cy, false, GREY, 0.25);
+      doc.setDrawColor(...GREY);
+      doc.line(cx, cy, cx, cy - smax * k);
+      const arc = (rad: number): [number, number][] => Array.from({ length: 61 }, (_, a) => [cx + Math.cos((a * 3 * Math.PI) / 180) * rad * k, cy - Math.sin((a * 3 * Math.PI) / 180) * rad * k]);
+      const curves: [string, number, RGB, boolean][] = [
+        ['100 to 110% voltage, below 45 °C', sMax(1) * n, TEAL, false],
+        ['95% voltage', sMax(0.95) * n, BLUE, false],
+        ['90% voltage', sMax(0.9) * n, [170, 200, 226], false],
+        ['nominal voltage at 50 °C', sMax(1, true) * n, ORANGE, true],
+      ];
+      for (const [, rad, c, d] of curves) path(arc(rad), c, 0.55, d);
+      font(6.6, false, GREY);
+      doc.text('P, MW', cx - smax * k - 2, cy - smax * k - 2, { align: 'right' });
+      doc.text('Q, MVAr (- absorbs, + supplies)', cx, cy + 9, { align: 'center' });
+      y = cy + 15;
+      curves.forEach(([label, rad, c, d], i) => {
+        const lx = M + (i % 2) * (CW / 2);
+        const ly = y + Math.floor(i / 2) * 5;
+        path([[lx, ly - 1], [lx + 6, ly - 1]], c, 0.7, d);
+        font(7.4, false, INK);
+        doc.text(`${label}: ${nf(rad, 1)} MVA`, lx + 8, ly);
+      });
+      y += 14;
+    }
+    y = h2('Reactive power available, whole plant', y);
+    const pLevels = [0, 0.25, 0.5, 0.75, 1];
+    y = table(
+      [
+        ['Active power', M, 'left'],
+        ['100% voltage', M + 90, 'right'],
+        ['95% voltage', M + 134, 'right'],
+        ['90% voltage', W - M, 'right'],
+      ],
+      pLevels.map((pl) => {
+        const P = pl * mva;
+        const q = (v: number) => {
+          const S = sMax(v) * n;
+          return P > S ? '-' : `±${nf(Math.sqrt(S * S - P * P), 1)} MVAr`;
+        };
+        return [`${nf(P, 1)} MW (${nf(pl * 100)}%)`, q(1), q(0.95), q(0.9)];
+      }),
+      y,
+    );
+    font(6.6, false, GREY);
+    doc.text('At the PCS terminals, below 45 °C. The step-up transformers draw part of it; see the grid screening for the figure at the connection point.', M, y + 4);
+
+    // ---- page 4: grid screening
+    doc.addPage();
+    header(first + 3);
+    y = h2('Grid screening at the point of connection', 33);
+    const g = s.grid;
+    const sc = gridScreen(g, n, plant.trfs);
+    y = para(
+      `A first check of how strong the grid is where the plant connects, and of the fault level each step-up transformer's LV switchboard must withstand. At a grid fault level of ${nf(g.faultMva)} MVA at ${g.poiKv} kV, the ${nf(sc.plantMw, 1)} MW plant sees the following.`,
+      y,
+    );
+    y = tiles(
+      [
+        [nf(sc.scr, 1), 'short-circuit ratio', `${sc.strength} grid (strong: 5+)`],
+        [`${nf(sc.poiMvaTotal)} MVA`, `fault level at ${g.poiKv} kV`, `${nf(sc.poiKa, 1)} kA, with the plant`],
+        [`${nf(sc.dvFullP, 2)}%`, 'voltage step', 'full output on or off'],
+        [`±${nf(sc.qExport, 1)}`, 'MVAr at the connection', 'at full output'],
+      ],
+      y + 2,
+      4,
+    );
+    y += 7;
+    y = para(
+      sc.strength === 'strong'
+        ? 'The grid is strong at the connection. The plant can follow its set points in grid-following mode, and its effect on the grid voltage is small.'
+        : sc.strength === 'moderate'
+          ? 'The grid is moderately strong at the connection. A detailed dynamic study with the utility is advised before the connection is approved; the PCS can also run in grid-forming (virtual synchronous) mode if the study asks for it.'
+          : 'The grid is weak at the connection. A detailed dynamic study with the utility is needed; plan on grid-forming (virtual synchronous) control, which the PCS supports, or a stronger connection point.',
+      y,
+    );
+    y = h2('Fault level at each LV winding’s switchboard (690 V)', y + 3);
+    y = table(
+      [
+        ['Transformer', M, 'left'],
+        ['Qty', M + 26, 'right'],
+        ['LV windings', M + 52, 'right'],
+        ['Impedance', M + 70, 'right'],
+        ['From grid', M + 90, 'right'],
+        ['From PCS', M + 110, 'right'],
+        ['Prospective', M + 132, 'right'],
+        ['Peak', M + 148, 'right'],
+        ['Switchboard', W - M, 'right'],
+      ],
+      sc.trf.map((t) => [
+        `${nf(t.mva, 1)} MVA`,
+        String(t.count),
+        `${t.windings} x ${nf(t.windingMva, 2)} MVA`,
+        `${nf(t.zPct, 2)}%`,
+        `${nf(t.gridKa, 1)} kA`,
+        `${nf(t.pcsKa, 1)} kA`,
+        `${nf(t.totalKa, 1)} kA`,
+        `${nf(t.peakKa, 0)} kA`,
+        t.icw ? `${t.icw} kA, 1 s` : 'above 100 kA',
+      ]),
+      y,
+    );
+    font(6.6, false, GREY);
+    doc.text(
+      doc.splitTextToSize('Specify each LV switchboard for at least the short-time rating shown and the peak current, and its breakers for a breaking capacity at or above the prospective current. The PCS add their current for a few cycles on top of the grid’s.', CW) as string[],
+      M,
+      y + 4,
+    );
+    y += 14;
+    y = h2('Reactive power at the connection', y);
+    rows([
+      ['Supplied at full output', `up to ${nf(sc.qExport, 1)} MVAr, after the transformers' own draw`],
+      ['Absorbed at full output', `up to ${nf(sc.qImport, 1)} MVAr`],
+      ['Power factor at full output', `down to ${nf(sc.pfAtFullP, 2)}, leading or lagging`],
+      ['Voltage support', `up to about ${nf(sc.dvFullQ, 1)}% with full reactive power`],
+    ], y, M, CW, 60);
+  }
+
+  if (L2) auxPages(7);
+  if (L3) gridPages(9);
+
+  // ===== 7 (9 in Level 2). CO2 balance + next + contact
   doc.addPage();
-  header(7);
+  header(co2Page);
   {
     let y = h2('CO₂ emission balance', 33);
     font(8.5, false, INK);
@@ -713,7 +1274,6 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     rule(y);
     const t = (kwh: number, ef: number) => (kwh * ef) / 1e6;
     const body: [string, string, string, boolean][] = [
-      ['Emission factor of the charging energy', `${EF_G_PER_KWH.coal} g CO₂ / kWh`, `${EF_G_PER_KWH.solar} g CO₂ / kWh`, false],
       ['Energy drawn to charge (incl. auxiliary)', mwh(flow.fromGrid), mwh(flow.fromGrid), false],
       ['Emissions from charging', `${nf(t(flow.fromGrid, EF_G_PER_KWH.coal), 1)} t`, `${nf(t(flow.fromGrid, EF_G_PER_KWH.solar), 1)} t`, false],
       ['Energy delivered', mwh(flow.delivered), mwh(flow.delivered), false],
@@ -735,14 +1295,14 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     y = tiles(
       [
         [`${nf(-co2Solar * 365)} t`, 'CO₂ avoided every year if your battery charges from solar', 'against the same energy from the coal-heavy grid'],
-        [`${nf(co2Grid * 365)} t`, 'CO₂ added every year if your battery charges from the grid', 'the energy lost in a cycle, at the coal emission factor'],
+        [`${nf(co2Grid * 365)} t`, 'CO₂ added every year if your battery charges from the grid', 'from the energy lost in each cycle'],
       ],
       y,
     );
     y += 6;
     font(7.6, false, GREY);
     const note = doc.splitTextToSize(
-      `A battery charged from a coal-heavy grid stores and returns the same coal energy, so its own losses add a little CO₂; its value there is shifting and firming power. Charged from solar, the same battery replaces coal-fired evening power and avoids about ${nf(-co2Solar * 365)} t CO₂ a year. Emission factors: coal ${EF_G_PER_KWH.coal} g CO₂/kWh (low end of direct operational emissions, 850 to 1,020 g); solar ${EF_G_PER_KWH.solar} g CO₂-eq/kWh (high end of lifecycle emissions, 33 to 50 g). Standard conditions: 0.5C, 1 cycle per day, 25 ± 2 °C.`,
+      `A battery charged from a coal-heavy grid stores and returns the same coal energy, so its own losses add a little CO₂; its value there is shifting and firming power. Charged from solar, the same battery replaces coal-fired evening power and avoids about ${nf(-co2Solar * 365)} t CO₂ a year. Standard conditions: 0.5C, 1 cycle per day, 25 ± 2 °C.`,
       CW,
     ) as string[];
     doc.text(note, M, y);
@@ -750,7 +1310,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     y = h2('What comes next', y);
     font(8.5, false, INK);
     const next = doc.splitTextToSize(
-      'This free report is a first look at what the site can hold. The UnityESS team can follow up with a detailed design: dimensioned layout drawings, the single-line diagram, the full cable schedule, a detailed loss analysis, fire and clearance compliance, and a site survey.',
+      `${L2 ? `This Level ${level} report` : 'This free report'} is a first look at what the site can hold. The UnityESS team can follow up with a detailed design: dimensioned layout drawings, the single-line diagram, the full cable schedule, a detailed loss analysis, fire and clearance compliance, and a site survey.`,
       CW,
     ) as string[];
     doc.text(next, M, y + 1);
@@ -758,7 +1318,7 @@ export async function downloadFreeReport(progress: ReportProgress = () => {}): P
     contactBox(Math.max(y, H - 14 - 30));
   }
 
-  const name = `UnitySYST_${site.replace(/[^\w-]+/g, '_')}_${bats.length}x${p.label.replace('UnityESS ', '').replace(/\s+/g, '')}_${today()}.pdf`;
+  const name = `UnitySYST_${L2 ? `L${level}_` : ''}${site.replace(/[^\w-]+/g, '_')}_${bats.length}x${p.label.replace('UnityESS ', '').replace(/\s+/g, '')}_${today()}.pdf`;
   doc.save(name);
   return name;
 }

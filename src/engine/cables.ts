@@ -15,8 +15,9 @@
 import type { XY } from './geo';
 import { rotatePoint } from './rect';
 import type { Item } from './layout/types';
+import { AQUA4, AQUA4_KEY, outputCable } from './layout/aqua';
 
-export type CableKind = 'dc' | 'lvac' | 'auxfeed' | 'aux';
+export type CableKind = 'dc' | 'lvac' | 'auxfeed' | 'aux' | 'cabac' | 'ltout' | 'earth' | 'comms';
 
 export type Conductor = 'Cu' | 'Al';
 export interface CableSpec {
@@ -361,7 +362,7 @@ export function routeCables(items: Item[], s: CableSettings): { runs: CableRun[]
     const routeM = pathLen(path);
     const lengthM = routeM * s.slack;
     runs.push({
-      id: `${{ dc: 'DC', lvac: 'AC', auxfeed: 'AUXF', aux: 'AUX' }[kind]}-${a.id}`,
+      id: `${{ dc: 'DC', lvac: 'AC', auxfeed: 'AUXF', aux: 'AUX', cabac: 'AC', ltout: 'OUT', earth: 'E', comms: 'COM' }[kind]}-${a.id}`,
       kind, from: a.id, to: b.id, fromLabel: a.label, toLabel: b.label.split(' · ')[0]!, section,
       path, routeM, lengthM, cores, totalM: lengthM * cores, spec,
     });
@@ -388,7 +389,10 @@ export function routeCables(items: Item[], s: CableSettings): { runs: CableRun[]
     for (const f of feeders) {
       const tf = acSide.get(f.id) ?? faceToward(f, [t.cx, t.cy]);
       const tt = faceToward(t, tf.p);
-      add('lvac', f, t, way(tf, tt), 3 * s.ac.runs, specText(s.ac, ' single-core'), f.section ?? t.section);
+      if (f.kind === 'lt_panel' && f.ltOutA) {
+        const oc = outputCable(f.ltOutA); // sized to the panel's output breaker (Aditya, 19.12.26)
+        add('ltout', f, t, way(tf, tt), 4 * oc.runs, `${oc.spec} · ${f.ltOutA} A breaker`, f.section ?? t.section);
+      } else add('lvac', f, t, way(tf, tt), 3 * s.ac.runs, specText(s.ac, ' single-core'), f.section ?? t.section);
     }
     if (feeders.length) {
       const cen: XY = [feeders.reduce((a, f) => a + f.cx, 0) / feeders.length, feeders.reduce((a, f) => a + f.cy, 0) / feeders.length];
@@ -405,10 +409,26 @@ export function routeCables(items: Item[], s: CableSettings): { runs: CableRun[]
   }
 
   // cabinets (AC-coupled) → their LT panel / AC combiner
+  const ems = items.find((i) => i.kind === 'ems_panel');
   for (const lt of items.filter((i) => i.kind === 'lt_panel')) {
     for (const c of items.filter((i) => i.kind === 'battery' && i.group === lt.group)) {
       const tc = batteryTerminal(c, [lt.cx, lt.cy]);
-      add('lvac', c, lt, way(tc, faceToward(lt, tc.p)), 3, 'cabinet AC cable · size TBC', c.section); // cabinets: not the PCS cable spec
+      const path = way(tc, faceToward(lt, tc.p));
+      if (c.product === AQUA4_KEY) {
+        // Aqua 4 (Aditya, 19.12.26): 70 mm² Cu 3.5-core AC, 25 mm² Cu earth on the same route,
+        // 6 mm² comms to the master EMS panel
+        add('cabac', c, lt, path, 1, AQUA4.acCable, c.section);
+        add('earth', c, lt, path, 1, AQUA4.earthCable, c.section);
+        if (ems) {
+          const te = faceToward(c, [ems.cx, ems.cy]);
+          add('comms', c, ems, way(te, faceToward(ems, te.p)), 1, AQUA4.commsCable, c.section);
+        }
+      } else add('lvac', c, lt, path, 3, 'cabinet AC cable · size TBC', c.section); // Aqua 8: not the PCS cable spec
+    }
+    // LT-direct Aqua 4: output goes to the customer's LT bus, an open point
+    if (lt.ltOutA && !items.some((t) => t.kind === 'transformer' && t.serves?.includes(lt.id))) {
+      const o = faceToward(lt, [lt.cx + Math.cos(lt.rot * DEG) * 100, lt.cy + Math.sin(lt.rot * DEG) * 100]);
+      open.push({ trfId: lt.id, at: o.p, n: o.n, label: `${lt.id} output ${lt.ltOutA} A → customer 415 V LT bus (open point) · ${outputCable(lt.ltOutA).spec}` });
     }
   }
 
@@ -478,7 +498,7 @@ export interface CableTotals {
 }
 
 export function cableTotals(runs: CableRun[]): CableTotals[] {
-  const kinds: CableKind[] = ['dc', 'lvac', 'auxfeed', 'aux'];
+  const kinds: CableKind[] = ['dc', 'lvac', 'cabac', 'ltout', 'earth', 'comms', 'auxfeed', 'aux'];
   return kinds
     .map((kind) => {
       const r = runs.filter((x) => x.kind === kind);
@@ -500,6 +520,10 @@ export const CABLE_LABEL: Record<CableKind, string> = {
   lvac: 'LV AC · PCS → transformer',
   auxfeed: 'Aux feed · transformer → aux transformer',
   aux: 'Aux · aux transformer → battery',
+  cabac: 'LV AC · cabinet → LT panel',
+  ltout: 'LV AC · LT panel → transformer',
+  earth: 'Earth · cabinet → LT panel earth bar',
+  comms: 'Comms · cabinet → master EMS panel',
 };
 
 export const CABLE_COLOR: Record<CableKind, string> = {
@@ -508,6 +532,10 @@ export const CABLE_COLOR: Record<CableKind, string> = {
   // auxiliary is AC too: red, the feed solid and the radial lines to each battery dotted
   auxfeed: '#E0302A',
   aux: '#E0302A',
+  cabac: '#E0302A',
+  ltout: '#B0201C',
+  earth: '#2E8B57',
+  comms: '#2F6FB5',
 };
 
 /** CSV cable schedule (one row per cable route). */

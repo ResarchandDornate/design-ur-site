@@ -12,9 +12,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Feature, FeatureCollection } from 'geojson';
 import { closeRing } from '../engine/usable';
 import { corners, pointInPolygon } from '../engine/rect';
-import { fromLocal, toLocal } from '../engine/geo';
+import { fromLocal, toLocal, type XY } from '../engine/geo';
+import { NOISE_BANDS, noiseGrid, noiseSources, sourceDb } from '../engine/noise';
+import { useNoise } from '../services/noise';
 import type { Item } from '../engine/layout/types';
-import { useChecks } from '../store/derived';
+import { useChecks, useSettledItems } from '../store/derived';
 import { selectionIds } from '../store/project';
 import { YardLayer } from './three/YardLayer';
 import { registerMap } from '../services/mapCapture';
@@ -74,6 +76,7 @@ const COLOR: Record<string, string> = {
   transformer: '#7C8A63',
   firewall: '#B5ADA2',
   lt_panel: '#9FB2C0',
+  ems_panel: '#CFD8E3',
   rmu: '#8E9BA8',
   mcr: '#D8D1C2',
   aux_transformer: '#7C8A63',
@@ -148,7 +151,13 @@ export default function MapView() {
   const multi = useProject((s) => s.multi);
   const modelStyle = useProject((s) => s.modelStyle);
   const modelFail = useProject((s) => s.modelFail);
+  const auxRun = useProject((s) => s.auxRun);
+  const gridRun = useProject((s) => s.gridRun);
   const sectionMarkers = useRef<maplibregl.Marker[]>([]);
+  const rxMarkers = useRef<maplibregl.Marker[]>([]);
+  const noise = useProject((s) => s.noise);
+  const settled = useSettledItems();
+  const noiseRes = useNoise();
   const beginDrag = useRef<(clientX: number, clientY: number) => void>(() => {});
   const [areaTool, setAreaTool] = useState(false); // plain drag on empty ground draws a selection box
   const areaRef = useRef(false);
@@ -175,7 +184,7 @@ export default function MapView() {
     registerMap(map);
     if (import.meta.env.DEV) Object.assign(window, { __map: map, __yard: yard.current });
     yard.current.onFail = (reason) => useProject.getState().set({ modelFail: reason });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 140 }), 'bottom-right');
 
     map.once('style.load', () => {
@@ -542,6 +551,58 @@ export default function MapView() {
     map.setLayoutProperty('photo', 'visibility', photo.visible ? 'visible' : 'none');
   });
 
+  // ---- noise map (18.12.26): banded levels as an image under the yard, the loudest buildings pinned
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded.current) return;
+    rxMarkers.current.forEach((m) => m.remove());
+    rxMarkers.current = [];
+    const drop = () => {
+      for (const id of ['noise', 'noise-far']) {
+        if (map.getLayer(id)) map.removeLayer(id);
+        if (map.getSource(id)) map.removeSource(id);
+      }
+    };
+    drop(); // replaced rather than updated: updateImage aborts (and logs) a load still in flight
+    if (!noise.on || !origin) return;
+    const src = noiseSources(settled, sourceDb(noise));
+    if (!src.length) return;
+    // fades to 0 dB(A) `fadeM` outside the yard (display calibration, see engine/noise.ts)
+    const g = noiseGrid(src, 300, noiseRes.fadeM + 20, noiseRes.alpha);
+    const paint = (id: string, g: NonNullable<ReturnType<typeof noiseGrid>>, keep: (db: number) => boolean) => {
+      const cv = document.createElement('canvas');
+      cv.width = g.nx;
+      cv.height = g.ny;
+      const ctx = cv.getContext('2d')!;
+      const img = ctx.createImageData(g.nx, g.ny);
+      for (let k = 0; k < g.db.length; k++) {
+        const v = g.db[k]!;
+        if (!keep(v)) continue;
+        const b = NOISE_BANDS.find((x) => v >= x.min);
+        if (!b) continue;
+        img.data[k * 4] = b.rgb[0];
+        img.data[k * 4 + 1] = b.rgb[1];
+        img.data[k * 4 + 2] = b.rgb[2];
+        img.data[k * 4 + 3] = 190;
+      }
+      ctx.putImageData(img, 0, 0);
+      const x1 = g.x0 + g.nx * g.cell;
+      const y1 = g.y0 + g.ny * g.cell;
+      const coordinates = ([[g.x0, y1], [x1, y1], [x1, g.y0], [g.x0, g.y0]] as XY[]).map((q) => fromLocal(q, origin)) as [LngLat, LngLat, LngLat, LngLat];
+      map.addSource(id, { type: 'image', url: cv.toDataURL(), coordinates });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.72, 'raster-fade-duration': 0 } }, 'boundary-fill');
+    };
+    if (g) paint('noise', g, () => true);
+    for (const r of noiseRes.receptors.slice(0, 6)) {
+      if (!Number.isFinite(r.db) || r.db < 1) continue;
+      const el = document.createElement('div');
+      el.className = 'rxpin';
+      el.textContent = `${r.db.toFixed(1)} dB`;
+      el.title = `${r.name ?? r.kind}: ${r.db.toFixed(1)} dB(A), ${Math.round(r.distM)} m from the nearest battery or PCS`;
+      rxMarkers.current.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(r.ll).addTo(map));
+    }
+  }, [noise.on, noise.state, noise.peakDb, noise.idleDb, settled, origin, noiseRes.receptors, noiseRes.fadeM, noiseRes.alpha, loaded.current]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- placed equipment
   useEffect(() => {
     const map = mapRef.current;
@@ -563,6 +624,36 @@ export default function MapView() {
     map.triggerRepaint();
     src(map, 'roads-cl')?.setData(fc(feats.centre));
   }, [items, origin, findings, selected, multi, modelStyle, modelFail, loaded.current]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- auxiliary-analysis run (31.10.26): the containers shade through the thermal spectrum
+  useEffect(() => {
+    if (auxRun === null) return;
+    let raf = 0;
+    const tick = () => {
+      yard.current.heat((performance.now() - auxRun) / 1000);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      yard.current.heat(null);
+    };
+  }, [auxRun]);
+
+  // ---- grid-behaviour run (11.11.26): pulses radiate from the transformers through the yard
+  useEffect(() => {
+    if (gridRun === null) return;
+    let raf = 0;
+    const tick = () => {
+      yard.current.grid((performance.now() - gridRun) / 1000);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      yard.current.grid(null);
+    };
+  }, [gridRun]);
 
   // ---- section outlines + "Section n" labels (click selects the section, drag moves it)
   const sections = useMemo(() => sectionSummaries(items), [items]);

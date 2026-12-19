@@ -72,15 +72,15 @@ export default function SitePanel() {
       const m = plotMaximum();
       setMax(m);
       setMaxBusy(false);
-      if (m && justClosed && !useProject.getState().items.some((i) => i.generated)) setMaxErr(applyPlotMaximum(m));
+      if (m && justClosed && useProject.getState().sizeBy === 'plot' && !useProject.getState().items.some((i) => i.generated)) setMaxErr(applyPlotMaximum(m));
     }, 60);
     return () => clearTimeout(t);
-  }, [s.boundary, s.boundaryClosed, s.rules, s.coupling, s.spacing, s.trf, s.skuKey, manualKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.boundary, s.boundaryClosed, s.rules, s.coupling, s.spacing, s.trf, s.skuKey, s.aquaTopo, s.connection, manualKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="panel">
       <h2>
-        <span className="step">1</span>Site
+        Site
       </h2>
       <div className="row">
         <input
@@ -158,11 +158,11 @@ export default function SitePanel() {
           <dd className="amber">{fmtArea(site.usableM2)}</dd>
         </dl>
       )}
-      {site.closed && (
+      {site.closed && s.sizeBy === 'plot' && (
         <div className="plotmax">
           <div className="pm-head">Maximum for this plot</div>
           {maxBusy ? (
-            <p className="hint">Working out how many Ultima containers fit…</p>
+            <p className="hint">Working out how many {product(s.skuKey).family === 'Ultima' ? 'Ultima containers' : 'cabinets'} fit…</p>
           ) : max && max.n > 0 ? (
             <>
               <div className="pm-big">
@@ -174,7 +174,7 @@ export default function SitePanel() {
                 <dd>{max.nameplateMwh.toFixed(2)} MWh</dd>
                 <dt>Delivered per cycle</dt>
                 <dd>{max.deliveredMwh.toFixed(2)} MWh</dd>
-                {max.pattern && (
+                {max.pattern && max.pattern !== 'aqua-rows' && (
                   <>
                     <dt>Arrangement</dt>
                     <dd>{PATTERN_LABEL[max.pattern].split(' · ').slice(1).join(' · ')}</dd>
@@ -182,7 +182,7 @@ export default function SitePanel() {
                 )}
               </dl>
               <button className="primary" onClick={() => setMaxErr(applyPlotMaximum(max))}>
-                Fill the plot ({max.n} containers)
+                Fill the plot ({max.n} {product(max.product).kind === 'cabinet' ? 'cabinets' : 'containers'})
               </button>
               {max.alt && (
                 <>
@@ -195,7 +195,9 @@ export default function SitePanel() {
                 </>
               )}
               <p className="hint">
-                Every spacing rule, the {s.coupling} PCS coupling, the perimeter road and any substation / building / zone you added are respected.
+                {product(max.product).kind === 'cabinet'
+                  ? 'Uses the arrangement chosen on the Layout card, every Aqua 4 clearance and any substation / building / zone you added.'
+                  : `Every spacing rule, the ${s.coupling} PCS coupling, the perimeter road and any substation / building / zone you added are respected.`}
                 {max.capped ? ' The search stops at 400 containers.' : ''}
               </p>
             </>

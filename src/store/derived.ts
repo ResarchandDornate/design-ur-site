@@ -9,10 +9,11 @@ import { maxFit, pack } from '../engine/layout/packer';
 import { UNIT_MW } from '../engine/layout/transformers';
 import type { Item, LayoutOption, PatternId } from '../engine/layout/types';
 import { corners } from '../engine/rect';
-import { sizeFleet, usableFactor } from '../engine/sizing';
+import { sizeFleet, usableFactor, type Basis } from '../engine/sizing';
 import { featureAreaM2, insetBoundary } from '../engine/usable';
 import { useProject } from './project';
 import { routeCables } from '../engine/cables';
+import { isAqua4, maxFitAqua4, packAqua4 } from '../engine/layout/aqua';
 
 export function useSite() {
   const boundary = useProject((s) => s.boundary);
@@ -80,6 +81,17 @@ export function useChecks() {
   }, [items, origin, rules, trf, site.usable]);
 }
 
+/** Plot context for the Aqua 4 engine. */
+function aquaBase(usable: XY[], s: ReturnType<typeof useProject.getState>) {
+  const manual = s.items.filter((i) => !i.generated);
+  const obstacles = manual
+    .filter((i) => ['zone', 'building', 'substation', 'parking'].includes(i.kind))
+    .map((i) => ({ poly: corners(i), clear: i.kind === 'zone' ? i.offset ?? 0 : s.rules.exposure_m }));
+  const sub = manual.find((i) => i.kind === 'substation');
+  const poc: XY = sub ? [sub.cx, sub.cy] : [usable.reduce((a, q) => a + q[0], 0) / usable.length, usable.reduce((a, q) => a + q[1], 0) / usable.length];
+  return { usable, obstacles, poc, rules: s.rules, topo: s.aquaTopo, conn: s.connection };
+}
+
 /** Run the packer for every pattern allowed by the battery choice. */
 export function generateLayouts(): { options: LayoutOption[]; origin: LngLat; error?: string } {
   const s = useProject.getState();
@@ -89,6 +101,11 @@ export function generateLayouts(): { options: LayoutOption[]; origin: LngLat; er
   if (!usable) return { options: [], origin, error: 'The setback leaves no usable area.' };
   const p = product(s.skuKey);
   const fleet = sizeFleet(p, { requiredMwh: s.requiredMwh, basis: s.basis, powerMw: s.powerMw }, s.coupling);
+  if (isAqua4(p.key)) {
+    const o = packAqua4({ ...aquaBase(usable, s), n: fleet.units });
+    if (!o.fits) return { options: [o], origin, error: `${fleet.units} Aqua 4 cabinets in this arrangement do not fit inside the usable area. Try another arrangement, fewer cabinets or a larger plot.` };
+    return { options: [o], origin };
+  }
   const manual = s.items.filter((i) => !i.generated);
   const obstacles = manual
     .filter((i) => ['zone', 'building', 'substation', 'parking'].includes(i.kind))
@@ -138,6 +155,16 @@ export function plotMaximum(): PlotMax | null {
   const origin = s.origin ?? centroidLngLat(s.boundary);
   const usable = usableRing(insetBoundary(s.boundary, s.rules.boundary_setback_m), origin);
   if (!usable) return null;
+  if (isAqua4(s.skuKey)) {
+    const P = product(s.skuKey);
+    const n = maxFitAqua4(aquaBase(usable, s));
+    const e = P.energy_mwh ?? 0;
+    const per = e * usableFactor(s.basis, P);
+    return {
+      n, pattern: 'aqua-rows', capped: n >= 400, product: s.skuKey, alt: null,
+      nameplateMwh: n * e, deliveredMwh: n * e * usableFactor('delivered', P), requiredMwh: Math.floor(n * per * 1e4) / 1e4,
+    };
+  }
   const key = product(s.skuKey).family === 'Ultima' ? s.skuKey : 'ultima_350';
   const p = product(key);
   const manual = s.items.filter((i) => !i.generated);
@@ -154,13 +181,13 @@ export function plotMaximum(): PlotMax | null {
   const m = maxFit(base, sectional);
   const rest = maxFit(base, all.filter((p) => !sectional.includes(p)));
   const e = p.energy_mwh ?? 0;
-  const per = e * usableFactor(s.basis);
+  const per = e * usableFactor(s.basis, p);
   return {
     ...m,
     alt: rest.n > m.n ? { n: rest.n, pattern: rest.pattern, requiredMwh: Math.floor(rest.n * per * 100) / 100 } : null,
     product: key,
     nameplateMwh: m.n * e,
-    deliveredMwh: m.n * e * usableFactor('delivered'),
+    deliveredMwh: m.n * e * usableFactor('delivered', p),
     requiredMwh: Math.floor(m.n * per * 100) / 100, // a hair under n × per-unit, so sizing gives exactly n
   };
 }
@@ -168,12 +195,26 @@ export function plotMaximum(): PlotMax | null {
 /** Size the project to the plot maximum and lay it out with the arrangement that achieved it. */
 export function applyPlotMaximum(m: Pick<PlotMax, 'n' | 'pattern' | 'requiredMwh' | 'product'>): string | null {
   const st = useProject.getState();
-  if (!m.n) return 'No Ultima container fits inside the usable area.';
-  if (product(st.skuKey).family !== 'Ultima') st.set({ family: 'Ultima', skuKey: m.product });
+  if (!m.n) return isAqua4(m.product) ? 'No Aqua 4 cabinet fits inside the usable area in this arrangement.' : 'No Ultima container fits inside the usable area.';
+  if (st.skuKey !== m.product) st.set({ family: product(m.product).family ?? 'Ultima', skuKey: m.product });
   st.set({ requiredMwh: m.requiredMwh, powerMw: null });
   const r = generateLayouts();
   if (r.error && !r.options.some((o) => o.fits)) return r.error;
-  const pick = r.options.find((o) => o.fits && o.pattern === m.pattern && o.stats.batteries >= m.n) ?? null;
+  const pick = r.options.find((o) => o.fits && o.pattern === m.pattern && o.stats.batteries >= m.n) ?? r.options.find((o) => o.fits) ?? null;
+  useProject.getState().setOptions(r.options, r.origin, pick?.id ?? null);
+  return null;
+}
+
+/**
+ * Lay out a fixed capacity, e.g. a tender figure (Aditya, 28.10.26): exactly the containers that
+ * capacity needs, however big the plot is. Prefers the sectional arrangements, like the plot fill.
+ */
+export function applyFixedCapacity(requiredMwh: number, powerMw: number | null, basis: Basis): string | null {
+  if (!(requiredMwh > 0)) return 'Enter the capacity in MWh.';
+  useProject.getState().set({ requiredMwh, powerMw, basis });
+  const r = generateLayouts();
+  if (r.error && !r.options.some((o) => o.fits)) return r.error;
+  const pick = r.options.find((o) => o.fits && (o.pattern.endsWith('-f2f') || o.pattern === 'u11-plinth' || o.pattern === 'aqua-rows')) ?? null;
   useProject.getState().setOptions(r.options, r.origin, pick?.id ?? null);
   return null;
 }

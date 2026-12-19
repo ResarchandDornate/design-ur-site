@@ -2,7 +2,10 @@
  * The store holds only facts the user chose. Everything else (areas, unit
  * counts, fit) is derived on demand in selectors — same rule as the Sizer.
  */
+import { DEFAULT_NOISE, type NoiseSettings } from '../engine/noise';
+import { DEFAULT_TOPO, type AquaTopology, type Connection } from '../engine/layout/aqua';
 import { create } from 'zustand';
+import { DEFAULT_GRID, type GridSettings } from '../engine/gridBehaviour';
 import { persist, type PersistStorage } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import { batteriesOf, type Family } from '../data/catalog';
@@ -44,6 +47,8 @@ interface State {
   family: Family;
   skuKey: string;
   requiredMwh: number;
+  /** how the user sizes the site (18.12.26): fill the drawn plot, or place a target number of batteries / MWh / MW */
+  sizeBy: 'plot' | 'target';
   powerMw: number | null;
   basis: Basis;
   presetId: string;
@@ -51,6 +56,8 @@ interface State {
   flyTo: { center: LngLat; zoom: number; seq: number } | null;
   coupling: Coupling;
   groupSize: number;
+  aquaTopo: AquaTopology; // Aqua 4 cabinet topology (19.12.26)
+  connection: Connection; // Aqua 4 grid connection: 415 V LT direct or step-up to 11 / 33 kV
   origin: LngLat | null; // local metre frame of `items`
   items: Item[];
   options: LayoutOption[]; // generated alternatives (not persisted)
@@ -62,6 +69,10 @@ interface State {
   modelFail: string | null;
   dragging: boolean; // a map drag is in progress (checks and side panels wait for the drop)
   notice: { text: string; seq: number } | null; // short message with Undo (tab-local)
+  auxRun: number | null; // start time (ms) of the auxiliary-analysis run on the map (tab-local)
+  gridRun: number | null; // start time (ms) of the grid-behaviour run on the map (tab-local)
+  grid: GridSettings; // grid screening inputs (11.11.26)
+  noise: NoiseSettings; // noise map (18.12.26)
   spinSeq: number; // bump to start the slow 3D orbit around the layout (any interaction stops it)
   contact: Contact | null; // who started this project (session only until the lead database exists) // why detailed models were disabled in this browser (not persisted)
   spacing: Spacing | null; // null = the rule-set minimums
@@ -100,7 +111,8 @@ interface Actions {
   updateItem: (id: string, patch: Partial<Item>) => void;
   addItem: (item: Omit<Item, 'id'>, origin: LngLat) => void;
   clearLayout: () => void;
-  newProject: (contact: Contact, projectName: string) => void;
+  /** contact null = Bypass: a new project without customer details */
+  newProject: (contact: Contact | null, projectName: string) => void;
   rotateLayout: (deg: number) => void;
   checkpoint: () => void;
   /** Remove every BESS section the given site objects sit on, so they slot into that space. */
@@ -147,6 +159,7 @@ const DEFAULTS = {
   family: 'Ultima',
   skuKey: firstSku('Ultima'),
   requiredMwh: 20,
+  sizeBy: 'plot',
   powerMw: null,
   basis: 'delivered',
   presetId: 'unityess',
@@ -154,6 +167,8 @@ const DEFAULTS = {
   flyTo: null,
   coupling: '1:1',
   groupSize: 6,
+  aquaTopo: DEFAULT_TOPO,
+  connection: 'lt' as Connection,
   origin: null,
   items: [],
   options: [],
@@ -165,6 +180,10 @@ const DEFAULTS = {
   modelFail: null,
   dragging: false,
   notice: null,
+  auxRun: null as number | null,
+  gridRun: null as number | null,
+  grid: DEFAULT_GRID,
+  noise: DEFAULT_NOISE,
   spinSeq: 0,
   spacing: null,
   trf: DEFAULT_TRF,
@@ -390,7 +409,7 @@ export const useProject = create<State & Actions>()(
       newProject: (contact, projectName) => {
         const keep = { basemap: get().basemap, modelStyle: get().modelStyle, modelFail: get().modelFail };
         if (get().photoUrl) URL.revokeObjectURL(get().photoUrl!);
-        set({ ...DEFAULTS, ...keep, contact, projectName, customer: contact.name, flyTo: null });
+        set({ ...DEFAULTS, ...keep, contact, projectName, customer: contact?.name ?? '', flyTo: null });
       },
       clearLayout: () => {
         get().checkpoint();
@@ -403,7 +422,7 @@ export const useProject = create<State & Actions>()(
       // rules saved before a key existed pick up its default
       merge: (saved, cur) => {
         const p = (saved ?? {}) as Partial<State>;
-        return { ...cur, ...p, rules: { ...cur.rules, ...(p.rules ?? {}) }, cable: { ...cur.cable, ...(p.cable ?? {}) } };
+        return { ...cur, ...p, rules: { ...cur.rules, ...(p.rules ?? {}) }, cable: { ...cur.cable, ...(p.cable ?? {}) }, grid: { ...cur.grid, ...(p.grid ?? {}) }, noise: { ...cur.noise, ...(p.noise ?? {}) }, aquaTopo: { ...cur.aquaTopo, ...(p.aquaTopo ?? {}) } };
       },
       partialize: (s) => ({
         projectName: s.projectName,
@@ -416,12 +435,15 @@ export const useProject = create<State & Actions>()(
         family: s.family,
         skuKey: s.skuKey,
         requiredMwh: s.requiredMwh,
+        sizeBy: s.sizeBy,
         powerMw: s.powerMw,
         basis: s.basis,
         presetId: s.presetId,
         rules: s.rules,
         coupling: s.coupling,
         groupSize: s.groupSize,
+        aquaTopo: s.aquaTopo,
+        connection: s.connection,
         origin: s.origin,
         items: s.items,
         view3d: s.view3d,
@@ -429,6 +451,8 @@ export const useProject = create<State & Actions>()(
         spacing: s.spacing,
         trf: s.trf,
         cable: s.cable,
+        grid: s.grid,
+        noise: s.noise,
         cableView: s.cableView,
         secLabels: s.secLabels,
       }),

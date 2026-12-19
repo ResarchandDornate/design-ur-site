@@ -1,10 +1,11 @@
 /**
- * Report call to action, split into the three report levels (21.10.26): L1 is the free report and
- * downloads now; L2 and L3 are shown blurred and only open a "contact the UnityESS team" note.
+ * Report call to action, split into the three report levels (21.10.26): L1 is the free report.
+ * L2 (31.10.26) is Level 1 plus the auxiliary consumption analysis; L3 (11.11.26) adds grid behaviour
+ * (ride-through, frequency response, P–Q capability) and the grid screening. All three download.
  */
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { downloadFreeReport, UNITYESS_CONTACT } from '../services/report';
+import { downloadReport, UNITYESS_CONTACT } from '../services/report';
 import { useProject } from '../store/project';
 
 export default function FreeReportButton({ floating = false }: { floating?: boolean }) {
@@ -13,11 +14,11 @@ export default function FreeReportButton({ floating = false }: { floating?: bool
   const [msg, setMsg] = useState<string | null>(null);
   const [locked, setLocked] = useState<string | null>(null);
   if (floating && !ready) return null;
-  async function go() {
+  async function go(level: 1 | 2 | 3) {
     setMsg(null);
-    setBusy('Preparing your report…');
+    setBusy(`Preparing the L${level} report…`);
     try {
-      const name = await downloadFreeReport(setBusy);
+      const name = await downloadReport(level, setBusy);
       setMsg(`Saved ${name}`);
     } catch (e) {
       setMsg((e as Error).message);
@@ -28,19 +29,19 @@ export default function FreeReportButton({ floating = false }: { floating?: bool
   return (
     <div className={floating ? 'freecta floating' : 'freecta'}>
       <div className="levels" role="group" aria-label="Site reports">
-        <button className="lv1" disabled={!ready || !!busy} onClick={go} title={ready ? 'Download the free site report (PDF)' : 'Generate a layout first'}>
+        <button className="lv1" disabled={!ready || !!busy} onClick={() => go(1)} title={ready ? 'Download the free site report (PDF)' : 'Generate a layout first'}>
           {busy ?? (
             <>
               <b>L1 Report</b> <span>(free)</span>
             </>
           )}
         </button>
-        {['L2', 'L3'].map((l) => (
-          <button key={l} className="lvx" onClick={() => setLocked(l)} title={`${l} report: contact the UnityESS team`}>
-            <span className="blur">{l} Report</span>
-            <i aria-hidden="true">🔒</i>
-          </button>
-        ))}
+        <button className="lv2" disabled={!ready || !!busy} onClick={() => go(2)} title={ready ? 'Level 1 plus the auxiliary consumption analysis (PDF)' : 'Generate a layout first'}>
+          L2 Report
+        </button>
+        <button className="lv2 lv3" disabled={!ready || !!busy} onClick={() => go(3)} title={ready ? 'Level 2 plus grid behaviour and grid screening (PDF)' : 'Generate a layout first'}>
+          L3 Report
+        </button>
       </div>
       {!floating && (msg ? <p className="hint">{msg}</p> : !ready && <p className="hint">Draw your plot and generate a layout first.</p>)}
       {locked &&
