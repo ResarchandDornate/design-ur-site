@@ -14,12 +14,14 @@ export default function NewProjectDialog({ onDone, onCancel }: { onDone: () => v
   const s = useProjectUI();
   const [f, setF] = useState({ project: 'New site', name: '', company: '', phone: '', email: '' });
   const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
   const errs = validateContact(f);
   const ok = !Object.keys(errs).length;
 
   const go = async () => {
     setTried(true);
-    if (!ok) return;
+    if (!ok || busy) return;
+    setBusy(true);
     const contact = { name: f.name.trim(), company: f.company.trim() || undefined, phone: f.phone.trim(), email: f.email.trim(), at: new Date().toISOString() };
     const projectName = f.project.trim() || 'New site';
     s.newProject(contact, projectName);
@@ -56,8 +58,8 @@ export default function NewProjectDialog({ onDone, onCancel }: { onDone: () => v
         </label>
         {field('phone', 'Contact number', 'tel', '+91 98xxx xxxxx')}
         {field('email', 'Email address', 'email', 'name@company.com')}
-        <button className="primary" type="submit">
-          Start new project
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? 'Starting…' : 'Start new project'}
         </button>
         {!PUBLIC && (
           <button type="button" onClick={bypass}>

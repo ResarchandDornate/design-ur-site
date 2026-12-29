@@ -22,8 +22,28 @@ export function validateContact(c: Pick<Contact, 'name' | 'phone' | 'email'>): P
   return e;
 }
 
+const SENT_KEY = 'unityess-lead-sent';
+const SENT_TTL = 24 * 3600 * 1000;
+
+/** One lead per person per day: repeat projects from the same contact are not re-sent. */
+function alreadySent(c: Contact): boolean {
+  const id = `${c.email.trim().toLowerCase()}|${c.phone.replace(/[^\d]/g, '')}`;
+  try {
+    const m: Record<string, number> = JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}');
+    const now = Date.now();
+    const last = m[id];
+    if (last && now - last < SENT_TTL) return true;
+    m[id] = now;
+    localStorage.setItem(SENT_KEY, JSON.stringify(m));
+  } catch {
+    /* private window: no memory, send anyway */
+  }
+  return false;
+}
+
 export async function submitLead(c: Contact, projectName: string): Promise<void> {
   if (PUBLIC) {
+    if (alreadySent(c)) return;
     try {
       await fetch(ERP_LEADS, {
         method: 'POST',
