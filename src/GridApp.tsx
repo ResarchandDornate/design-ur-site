@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import { FREQ, P0_CHOICES, PCS, RIDE_THROUGH, droopPower, plantOf, frtResponse, gridScreen, rideThroughSeconds, sMax, type GridScreen } from './engine/gridBehaviour';
 import { useProject } from './store/project';
@@ -24,7 +25,7 @@ const openerUnlocked = () => {
 };
 
 export default function GridApp() {
-  const [unlocked, setUnlocked] = useState(openerUnlocked);
+  const [unlocked, setUnlocked] = useState(() => PUBLIC || openerUnlocked());
   const items = useProject((x) => x.items);
   const grid = useProject((x) => x.grid);
   const set = useProject((x) => x.set);

@@ -9,7 +9,7 @@ import { checkPassword } from '../services/access';
  * 11.11.26: right side redone in the UnityESS brochure language (deep teal, the rounded U, light type
  * with one bold word, mint dots); thermal and grid slides added.
  */
-const SLIDES: { src: string; step: string; title: string; text: string; paper?: boolean }[] = [
+export const SLIDES: { src: string; step: string; title: string; text: string; paper?: boolean }[] = [
   { src: 'login-1-plot.jpg', step: '01', title: 'Draw your plot', text: 'Trace the boundary straight on satellite imagery.' },
   { src: 'login-2-yard3d.jpg', step: '02', title: 'Fill it with Ultima', text: 'The most containers the plot can hold, packed in sections.' },
   { src: 'login-3-closeup.jpg', step: '03', title: 'See it in 3D', text: 'PCS, transformers and roads placed to the UnityESS standard.' },
@@ -19,7 +19,7 @@ const SLIDES: { src: string; step: string; title: string; text: string; paper?: 
   { src: 'login-8-grid.jpg', step: '07', title: 'Prove the grid', text: 'Ride-through, frequency response, P–Q capability and grid screening.' },
   { src: 'login-6-report.jpg', step: '08', title: 'Download the report', text: 'Levels 1 to 3, from the layout to grid behaviour, ready to share.', paper: true },
 ];
-const HOLD_MS = 4200;
+export const HOLD_MS = 4200;
 
 export default function Gate({ onUnlock }: { onUnlock: () => void }) {
   const [pw, setPw] = useState('');

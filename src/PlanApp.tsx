@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
 import CablePlan from './components/CablePlan';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import { sectionSummaries } from './engine/layout/sections';
 import type { Item } from './engine/layout/types';
@@ -27,7 +28,7 @@ export default function PlanApp({ mode }: { mode: 'sections' | 'transformers' })
   const items = useProject((x) => x.items);
   const canUndo = useProject((x) => x.past.length > 0);
   const canRedo = useProject((x) => x.future.length > 0);
-  const [unlocked, setUnlocked] = useState(openerUnlocked);
+  const [unlocked, setUnlocked] = useState(() => PUBLIC || openerUnlocked());
   const [picked, setPicked] = useState<Set<string>>(new Set()); // section numbers ("3") or transformer ids
   // drag preview: the picked items move locally and are committed to the shared store once, on release
   const [offset, setOffset] = useState<[number, number] | null>(null);

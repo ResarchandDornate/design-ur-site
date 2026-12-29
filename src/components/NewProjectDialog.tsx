@@ -3,6 +3,8 @@ import logo from '../assets/brand/unityess-logo.png';
 import { useProjectUI } from '../store/project';
 import { submitLead, validateContact } from '../services/leads';
 import { savePhoto } from '../services/photoStore';
+import { PUBLIC } from '../services/mode';
+import Showcase from './Showcase';
 
 /**
  * Contact details for a new project, asked on every sign-in. Bypass (Aditya, 28.10.26) starts a
@@ -39,8 +41,7 @@ export default function NewProjectDialog({ onDone, onCancel }: { onDone: () => v
     </label>
   );
 
-  return (
-    <div className="gate">
+  const card = (
       <form className="gatecard wide" onSubmit={submit} noValidate>
         <img src={logo} alt="UnityESS" />
         <h1>New project</h1>
@@ -58,15 +59,24 @@ export default function NewProjectDialog({ onDone, onCancel }: { onDone: () => v
         <button className="primary" type="submit">
           Start new project
         </button>
-        <button type="button" onClick={bypass}>
-          Bypass
-        </button>
+        {!PUBLIC && (
+          <button type="button" onClick={bypass}>
+            Bypass
+          </button>
+        )}
         {onCancel && (
           <button type="button" className="link" onClick={onCancel}>
             Cancel
           </button>
         )}
       </form>
-    </div>
   );
+  if (PUBLIC)
+    return (
+      <div className="login np-public">
+        <Showcase />
+        <section className="np-side">{card}</section>
+      </div>
+    );
+  return <div className="gate">{card}</div>;
 }

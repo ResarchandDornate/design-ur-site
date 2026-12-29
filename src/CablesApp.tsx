@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
 import CablePlan from './components/CablePlan';
 import CablesPanel from './components/CablesPanel';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import { CABLE_COLOR, CABLE_LABEL, ROUTE_LABEL, type RouteStyle } from './engine/cables';
 import { useCables, useSettledItems } from './store/derived';
@@ -24,7 +25,7 @@ export default function CablesApp() {
   const s = useProjectUI();
   const items = useSettledItems();
   const { runs, open } = useCables();
-  const [unlocked, setUnlocked] = useState(openerUnlocked);
+  const [unlocked, setUnlocked] = useState(() => PUBLIC || openerUnlocked());
   const [sel, setSel] = useState<string | null>(null);
   const [secs, setSecs] = useState(true);
   useEffect(() => {

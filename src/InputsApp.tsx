@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
 import BatteryPanel from './components/BatteryPanel';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import LayoutSettingsPanel from './components/LayoutSettingsPanel';
 import RulesPanel from './components/RulesPanel';
@@ -21,7 +22,7 @@ const openerUnlocked = () => {
 
 export default function InputsApp() {
   const s = useProjectUI();
-  const [unlocked, setUnlocked] = useState(openerUnlocked);
+  const [unlocked, setUnlocked] = useState(() => PUBLIC || openerUnlocked());
   useEffect(() => {
     document.title = 'Inputs · UnitySYST';
   }, []);

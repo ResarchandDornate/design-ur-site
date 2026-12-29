@@ -2,6 +2,10 @@
  * Project contacts. Online, every new project's contact is posted to /api/lead and kept in the
  * UnityESS contacts list (see /api/admin). Local dev has no API, so nothing is sent there.
  */
+import { PUBLIC } from './mode';
+
+const ERP_LEADS = 'https://api.erp.ornatesolar.com/api/business-development/website-leads/';
+
 export interface Contact {
   name: string;
   phone: string;
@@ -19,6 +23,22 @@ export function validateContact(c: Pick<Contact, 'name' | 'phone' | 'email'>): P
 }
 
 export async function submitLead(c: Contact, projectName: string): Promise<void> {
+  if (PUBLIC) {
+    try {
+      await fetch(ERP_LEADS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: c.name, phone: c.phone, email: c.email, company: c.company ?? '',
+          remark: 'Site Designer', message: `Site Designer project: ${projectName}`,
+          website_url: 'unityess.ai', lead_type: 'Unityess-Site-Designer',
+        }),
+      });
+    } catch {
+      /* never block the designer on the contacts list */
+    }
+    return;
+  }
   if (import.meta.env.DEV) return;
   try {
     await fetch('/api/lead', {

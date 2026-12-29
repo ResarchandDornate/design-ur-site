@@ -12,6 +12,7 @@ import SitePanel from './components/SitePanel';
 import ProjectCard from './components/ProjectCard';
 import { KpiBox, MapToolbar } from './components/MapHud';
 import NoisePanel, { NoiseLegend } from './components/NoisePanel';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import NewProjectDialog from './components/NewProjectDialog';
 import { refreshServer } from './services/access';
@@ -279,7 +280,7 @@ function Icon({ d }: { d: string }) {
 function Designer() {
   const s = useProjectUI();
   const imp = useRef<HTMLInputElement>(null);
-  const [unlocked, setUnlocked] = useState(false); // asked again on every page load
+  const [unlocked, setUnlocked] = useState(PUBLIC); // asked again on every page load (internal build)
   const [newOpen, setNewOpen] = useState<'signin' | 'button' | null>('signin'); // asked on every sign-in
   const [busy, setBusy] = useState(false);
   const [auxBlocked, setAuxBlocked] = useState(false);

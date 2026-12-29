@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
+import { PUBLIC } from './services/mode';
 import Gate from './components/Gate';
 import { product } from './data/catalog';
 import { centroidLngLat } from './engine/geo';
@@ -27,7 +28,7 @@ const openerUnlocked = () => {
 type Climate = NonNullable<SiteInfo['climate']>;
 
 export default function AuxApp() {
-  const [unlocked, setUnlocked] = useState(openerUnlocked);
+  const [unlocked, setUnlocked] = useState(() => PUBLIC || openerUnlocked());
   const items = useProject((x) => x.items);
   const boundary = useProject((x) => x.boundary);
   const coupling = useProject((x) => x.coupling);
