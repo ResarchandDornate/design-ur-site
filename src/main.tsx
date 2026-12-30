@@ -4,6 +4,8 @@ import App from './App';
 import { useProject } from './store/project';
 import { generateLayouts } from './store/derived';
 import { startTabSync } from './services/tabSync';
+// before app.css so the app's .map rules win (MapView itself now loads on demand)
+import 'maplibre-gl/dist/maplibre-gl.css';
 import './theme/fonts.css';
 import './theme/app.css';
 

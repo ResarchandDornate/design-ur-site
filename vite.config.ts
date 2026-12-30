@@ -28,7 +28,7 @@ export default defineConfig({
         // maplibre in its own chunk; the CommonJS helpers kept out of it so the entry does not pull it in
         manualChunks(id) {
           if (id.includes('commonjsHelpers')) return 'cjs';
-          if (id.includes('node_modules/maplibre-gl')) return 'map';
+          if (id.includes('node_modules/maplibre-gl') && !id.endsWith('.css')) return 'map';
         },
       },
     },
