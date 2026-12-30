@@ -664,3 +664,25 @@ button.danger { border-color: rgba(229, 100, 90, 0.5); color: #f0a59f; }
 
 /* public build: slideshow beside the New project form */
 .np-side { display: grid; place-items: center; padding: 24px; overflow: auto; background: #f4f7f7; }
+
+/* the old .app phone rule moves .stage first; the new shell keeps grid order */
+@media (max-width: 760px) { .app2 > .stage { order: 0; } }
+/* phones (≤ 560 px): keep the shell inside the screen */
+@media (max-width: 560px) {
+  html, body, #root { overflow-x: hidden; }
+  .app2 { grid-template-rows: 48px minmax(0, 1fr); grid-template-columns: 48px minmax(0, 1fr); }
+  .topbar { gap: 8px; padding: 0 8px; min-width: 0; }
+  .topbar img { height: 22px; }
+  .tb-name { display: none; }
+  .tb-actions { gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tb-actions button { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+  .rail { padding: 6px 4px; }
+  .rail button { font-size: 9px; padding: 7px 0 5px; }
+  .cardstack { top: 8px; left: 8px; bottom: 64px; width: calc(100% - 16px); max-width: none; }
+  .maptools { left: 8px; right: 8px; bottom: 8px; transform: none; overflow-x: auto; scrollbar-width: none; gap: 4px; padding: 4px; }
+  .maptools button { padding: 6px 8px; font-size: 12px; white-space: nowrap; }
+  .legend { display: none; }
+  .selpanel { left: 8px; right: 8px; width: auto; bottom: 64px; }
+  .freecta.floating { bottom: 64px; }
+  .np-side { padding: 16px; align-items: start; }
+}
