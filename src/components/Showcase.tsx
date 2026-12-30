@@ -4,7 +4,10 @@ import { HOLD_MS, SLIDES } from './Gate';
 /** The Gate's plot-to-report slideshow on its own, for the public New project screen. */
 export default function Showcase() {
   const [k, setK] = useState(0);
+  const [seen, setSeen] = useState<number[]>([0, 1]); // fetch the current and next slide only
   useEffect(() => {
+    const next = (k + 1) % SLIDES.length;
+    setSeen((v) => (v.includes(k) && v.includes(next) ? v : [...new Set([...v, k, next])]));
     const t = setTimeout(() => setK((x) => (x + 1) % SLIDES.length), HOLD_MS);
     return () => clearTimeout(t);
   }, [k]);
@@ -13,7 +16,7 @@ export default function Showcase() {
     <section className="login-show" aria-label="How the Site Designer works">
       {SLIDES.map((s, i) => (
         <div key={s.src} className={`login-slide${i === k ? ' on' : ''}${s.paper ? ' paper' : ''}`}>
-          <img src={`${base}${s.src}`} alt="" />
+          {seen.includes(i) && <img src={`${base}${s.src.replace(/\.jpg$/, '.webp')}`} alt="" decoding="async" />}
         </div>
       ))}
       <div className="login-shade" />
