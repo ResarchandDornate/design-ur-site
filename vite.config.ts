@@ -23,7 +23,15 @@ export default defineConfig({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 1500,
-    rollupOptions: { output: { manualChunks: { map: ['maplibre-gl'] } } },
+    rollupOptions: {
+      output: {
+        // maplibre in its own chunk; the CommonJS helpers kept out of it so the entry does not pull it in
+        manualChunks(id) {
+          if (id.includes('commonjsHelpers')) return 'cjs';
+          if (id.includes('node_modules/maplibre-gl')) return 'map';
+        },
+      },
+    },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 });

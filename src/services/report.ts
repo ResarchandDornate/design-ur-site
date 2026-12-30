@@ -36,8 +36,9 @@ import { drawSankey } from './reportSankey';
 import { DUTY, MONTH_DAYS, auxNotes, auxYear, rateOf, thermalRgb } from '../engine/auxConsumption';
 import { FREQ, P0_CHOICES, PCS, RIDE_THROUGH, droopPower, frtResponse, gridScreen, plantOf, rideThroughSeconds, sMax } from '../engine/gridBehaviour';
 import { siteInfo, type SiteInfo } from './siteInfo';
+import { UNITYESS_CONTACT } from './contact';
 
-export const UNITYESS_CONTACT = { email: 'unity@ornatesolar.com', phone: '+91 98736 02232' };
+export { UNITYESS_CONTACT };
 
 type RGB = [number, number, number];
 // monochrome: TEAL/DEEP kept as names for the strong ink, INK for body, GREY for captions

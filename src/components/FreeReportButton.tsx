@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { downloadReport, UNITYESS_CONTACT } from '../services/report';
+import { UNITYESS_CONTACT } from '../services/contact';
 import { useProject } from '../store/project';
 
 export default function FreeReportButton({ floating = false }: { floating?: boolean }) {
@@ -18,6 +18,7 @@ export default function FreeReportButton({ floating = false }: { floating?: bool
     setMsg(null);
     setBusy(`Preparing the L${level} report…`);
     try {
+      const { downloadReport } = await import('../services/report');
       const name = await downloadReport(level, setBusy);
       setMsg(`Saved ${name}`);
     } catch (e) {

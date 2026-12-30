@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import logo from './assets/brand/unityess-logo.png';
 import AddPanel from './components/AddPanel';
 import LayoutPanel from './components/LayoutPanel';
@@ -6,7 +6,6 @@ import CablesPanel from './components/CablesPanel';
 import FreeReportButton from './components/FreeReportButton';
 import SelectionPanel from './components/SelectionPanel';
 import CalibrationOverlay from './components/CalibrationOverlay';
-import MapView from './components/MapView';
 import PhotoPanel from './components/PhotoPanel';
 import SitePanel from './components/SitePanel';
 import ProjectCard from './components/ProjectCard';
@@ -28,6 +27,10 @@ import { auxSiteData } from './services/siteInfo';
 import { centroidLngLat } from './engine/geo';
 
 const VIEW = new URLSearchParams(location.search).get('view');
+
+// map, 3D and report code load on demand; the public build fetches them while the form is open
+const loadMap = () => import('./components/MapView');
+const MapView = lazy(loadMap);
 
 const openCables = () => openTab('cables');
 
@@ -285,6 +288,9 @@ function Designer() {
   const [busy, setBusy] = useState(false);
   const [auxBlocked, setAuxBlocked] = useState(false);
   const [gridBlocked, setGridBlocked] = useState(false);
+  useEffect(() => {
+    if (PUBLIC) void loadMap();
+  }, []);
   const [open, setOpen] = useState<CardId[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(CARDS_KEY) ?? 'null');
@@ -388,7 +394,11 @@ function Designer() {
         />
       )}
       <main className="stage">
-        <MapView />
+        {(!PUBLIC || newOpen !== 'signin') && (
+          <Suspense fallback={null}>
+            <MapView />
+          </Suspense>
+        )}
         <CalibrationOverlay />
         {open.length > 0 && (
           <div className="cardstack" ref={stackRef}>
